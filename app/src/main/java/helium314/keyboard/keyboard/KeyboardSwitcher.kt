@@ -21,8 +21,11 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodSubtype
 import android.widget.HorizontalScrollView
 import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import androidx.core.view.updatePadding
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.KeyboardLayoutSet.Companion.KeyboardLayoutSetException
 import helium314.keyboard.keyboard.KeyboardTheme.Companion.getKeyboardTheme
@@ -145,6 +148,13 @@ class KeyboardSwitcher private constructor() {
         inputView.keyboardView.setHardwareAcceleratedDrawingEnabled(isHardwareAcceleratedDrawingEnabled)
         inputView.keyboardView.setKeyboardActionListener(latinIME.mKeyboardActionListener)
         inputView.root.outlineProvider = insetsUpdater
+        // The IME window extends behind the navigation bar, and only the views in wrapperView reserve that space
+        // (fitsSystemWindows). When only the toolbar is shown, the frame has to do it, or the toolbar ends up behind the bar.
+        ViewCompat.setOnApplyWindowInsetsListener(inputView.keyboardFrame) { view, insets ->
+            val reserve = inputView.wrapperView.isGone && !Settings.getValues().mIsFloatingKeyboard
+            view.updatePadding(bottom = if (reserve) insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom else 0)
+            insets
+        }
 
         prefs.registerOnSharedPreferenceChangeListener(inputView.suggestionStripView)
         PointerTracker.switchTo(inputView.keyboardView)
@@ -225,7 +235,8 @@ class KeyboardSwitcher private constructor() {
         }
         val stripContainer = inputView.stripContainer
         val stripHeight = if (stripContainer.isShown) stripContainer.height else 0
-        var visibleTopY = inputHeight - (if (visibleKeyboardView.isShown) visibleKeyboardView.height else 0) - stripHeight
+        var visibleTopY = inputHeight - (if (visibleKeyboardView.isShown) visibleKeyboardView.height else 0) - stripHeight -
+            inputView.keyboardFrame.paddingBottom // space reserved for the navigation bar when only the toolbar is shown
         if (Settings.getValues().mIsFloatingKeyboard)
             visibleTopY = themeContext.resources.displayMetrics.heightPixels
 
@@ -309,6 +320,7 @@ class KeyboardSwitcher private constructor() {
         inputView.keyboardView.isGone = isGone
         inputView.keyboardFrame.isGone = isGone
         inputView.wrapperView.isGone = Settings.getInstance().readShowToolbarOnly() && toggleState == KeyboardSwitchState.OTHER
+        inputView.keyboardFrame.requestApplyInsets()
         emojiPalettes?.isGone = true
         emojiPalettes?.stopEmojiPalettes()
         inputView.emojiTabStrip.isGone = true
@@ -561,6 +573,7 @@ class KeyboardSwitcher private constructor() {
                 Log.d(TAG, "setEmojiKeyboard")
             }
             inputView.wrapperView.isGone = false
+            inputView.keyboardFrame.requestApplyInsets()
             inputView.keyboardFrame.isGone = false
             inputView.keyboardView.isGone = true
             inputView.suggestionStripView.isGone = true
@@ -581,6 +594,7 @@ class KeyboardSwitcher private constructor() {
                 Log.d(TAG, "setClipboardKeyboard")
             }
             inputView.wrapperView.isGone = false
+            inputView.keyboardFrame.requestApplyInsets()
             inputView.keyboardFrame.isGone = false
             inputView.keyboardView.isGone = true
             inputView.emojiTabStrip.isGone = true

@@ -93,11 +93,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         }
 
         if (event.isHandled) {
-            inputLogic.onCodeInput(
-                settings.current, event,
-                keyboardSwitcher.keyboardCapsMode, // TODO: this is not necessarily correct for a hardware keyboard right now
-                latinIME.mHandler
-            )
+            latinIME.onHardwareEvent(event)
             return true
         }
         return false

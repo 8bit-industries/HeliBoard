@@ -4,6 +4,7 @@ package helium314.keyboard.latin
 import android.os.Handler
 import android.os.Message
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.inputmethod.*
 import androidx.core.content.edit
 import helium314.keyboard.ShadowInputMethodManager2
@@ -91,6 +92,18 @@ class InputLogicTest {
         assertEquals("c", composingText)
         latinIME.mHandler.onFinishInput()
         assertEquals("", composingText)
+    }
+
+    // hardware key events take a different path into InputLogic than software keys, see KeyboardActionListenerImpl.onKeyDown
+    @Test fun hardwareKeyRequestsSuggestionStripUpdate() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("")
+        val handled = latinIME.onKeyDown(KeyEvent.KEYCODE_C, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C))
+        assertEquals(true, handled)
+        assertEquals("c", composingText)
+        // same request a software key press makes in LatinIME.onEvent
+        assertEquals(1, delayedMessages.count { it.what == 2 }) // MSG_UPDATE_SUGGESTION_STRIP
+        handleMessages()
     }
 
     @Test fun delete() {
