@@ -119,6 +119,49 @@ class InputLogicTest {
         assertEquals("hello \n\n", text)
     }
 
+    @Test fun ctrlSpaceWithTwoLanguagesSwitchesLanguageAndConsumesPressAndRelease() {
+        val (english, dutch) = enableEnglishAndDutch()
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(dutch, currentSubtype())
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+
+        // Ctrl may be released before Space
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(english, currentSubtype())
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+        assertEquals("", text)
+    }
+
+    @Test fun shiftCtrlSpaceGoesBackward() {
+        val (english, _) = enableEnglishAndDutch()
+        val german = SubtypeSettings.getResourceSubtypesForLocale("de".constructLocale()).first()
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), german) // de, en-US, nl
+        latinIME.switchToSubtype(english)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL or SHIFT))
+        assertEquals(german, currentSubtype())
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL or SHIFT))
+    }
+
+    @Test fun holdingCtrlSpaceSwitchesOnlyOnce() {
+        val (_, dutch) = enableEnglishAndDutch()
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL, repeatCount = 1))
+        assertEquals(dutch, currentSubtype())
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals("", text)
+    }
+
+    @Test fun ctrlSpaceWithOneLanguageIsLeftToTheSystem() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        val before = currentSubtype()
+        assertEquals(1, SubtypeSettings.getEnabledSubtypes(true).size)
+        assertEquals(false, latinIME.onKeyDown(KeyEvent.KEYCODE_SPACE, mockHardwareKeyWithoutCharacter(KeyEvent.KEYCODE_SPACE, CTRL)))
+        handleMessages()
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(before, currentSubtype())
+        assertEquals(null, ShadowInputMethodService.switchedToInputMethod)
+    }
+
     @Test fun delete() {
         setText("hello there ")
         functionalKeyPress(KeyCode.DELETE)
@@ -759,6 +802,7 @@ class InputLogicTest {
 
         // reset settings
         latinIME.prefs().edit { clear() }
+        SubtypeSettings.reloadEnabledSubtypes(latinIME)
 
         setText("") // (re)sets selection and composing word
     }
@@ -794,11 +838,31 @@ class InputLogicTest {
         checkConnectionConsistency()
     }
 
-    private fun hardwareKeyDown(keyCode: Int, metaState: Int = 0): Boolean {
-        val handled = latinIME.onKeyDown(keyCode, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState))
+    private fun hardwareKeyDown(keyCode: Int, metaState: Int = 0, repeatCount: Int = 0): Boolean {
+        val handled = latinIME.onKeyDown(keyCode, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, repeatCount, metaState))
         handleMessages()
         return handled
     }
+
+    private fun hardwareKeyUp(keyCode: Int, metaState: Int = 0): Boolean {
+        val handled = latinIME.onKeyUp(keyCode, KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, metaState))
+        handleMessages()
+        return handled
+    }
+
+    /** Hardware keyboard support on, English (US) and Dutch enabled, in this order, and English selected. */
+    private fun enableEnglishAndDutch(): Pair<InputMethodSubtype, InputMethodSubtype> {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        val english = SubtypeSettings.getResourceSubtypesForLocale("en-US".constructLocale()).first()
+        val dutch = SubtypeSettings.getResourceSubtypesForLocale("nl".constructLocale()).first()
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), english)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), dutch)
+        latinIME.switchToSubtype(english)
+        assertEquals(listOf(english, dutch), SubtypeSettings.getEnabledSubtypes(true))
+        return english to dutch
+    }
+
+    private fun currentSubtype() = RichInputMethodManager.getInstance().currentSubtype.rawSubtype
 
     // Robolectric's key character map returns a character for space and enter even with ctrl or alt pressed,
     // so a real KeyEvent can't show what a device returns
@@ -807,6 +871,8 @@ class InputLogicTest {
         Mockito.`when`(event.action).thenReturn(KeyEvent.ACTION_DOWN)
         Mockito.`when`(event.keyCode).thenReturn(keyCode)
         Mockito.`when`(event.metaState).thenReturn(metaState)
+        Mockito.`when`(event.isCtrlPressed).thenReturn(metaState and KeyEvent.META_CTRL_ON != 0)
+        Mockito.`when`(event.isAltPressed).thenReturn(metaState and KeyEvent.META_ALT_ON != 0)
         Mockito.`when`(event.unicodeChar).thenReturn(0)
         return event
     }
@@ -974,6 +1040,8 @@ class InputLogicTest {
 }
 
 private var currentScript = ScriptUtils.SCRIPT_LATIN
+private const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+private const val SHIFT = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
 private val messages = mutableListOf<Message>() // for latinIME / ShadowInputMethodService
 private val delayedMessages = mutableListOf<Message>() // for latinIME / ShadowInputMethodService
 

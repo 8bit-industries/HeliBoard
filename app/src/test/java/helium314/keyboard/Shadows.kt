@@ -134,6 +134,8 @@ class ShadowInputMethodService {
         var composingEnd = -1
         var currentInputType = InputType.TYPE_CLASS_TEXT
         var currentImeOptions = EditorInfo.IME_NULL
+        /** The input method this keyboard last asked the system to switch to. */
+        var switchedToInputMethod: String? = null
 
         // convenience for access
         val textBeforeCursor get() = text.substring(0, selectionStart)
@@ -154,7 +156,13 @@ class ShadowInputMethodService {
             composingEnd = -1
             currentInputType = InputType.TYPE_CLASS_TEXT
             currentImeOptions = EditorInfo.IME_NULL
+            switchedToInputMethod = null
         }
+    }
+
+    @Implementation
+    fun switchInputMethod(id: String) {
+        switchedToInputMethod = id
     }
 
     @Implementation
