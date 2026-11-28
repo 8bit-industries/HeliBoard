@@ -18,6 +18,7 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.CursorAnchorInfo;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodSubtype;
 import android.widget.FrameLayout;
@@ -393,6 +394,14 @@ public final class KeyboardSwitcher {
         }
     }
 
+    /**
+     * Where the app's text field is, so that messages can avoid covering it.
+     * Null when input starts in a new field, as the last position is then invalid.
+     */
+    public void onCursorAnchorInfo(@Nullable final CursorAnchorInfo info) {
+        if (mFakeToasts != null) mFakeToasts.onCursorAnchorInfo(info);
+    }
+
     private static int getSecondaryStripVisibility() {
         return Settings.getValues().isSecondaryStripVisible()? View.VISIBLE : View.GONE;
     }
@@ -527,7 +536,13 @@ public final class KeyboardSwitcher {
         mMainKeyboardFrame = mCurrentInputView.findViewById(R.id.main_keyboard_frame);
         mEmojiPalettesView = mCurrentInputView.findViewById(R.id.emoji_palettes_view);
         mClipboardHistoryView = mCurrentInputView.findViewById(R.id.clipboard_history_view);
-        mFakeToasts = new FakeToastStack(mCurrentInputView.findViewById(R.id.fake_toast_stack));
+        // messages showing in the old input view are lost, but the position of the text field is still valid
+        Integer editorTopOnScreen = null;
+        if (mFakeToasts != null) {
+            editorTopOnScreen = mFakeToasts.getEditorTopOnScreen();
+            mFakeToasts.clear();
+        }
+        mFakeToasts = new FakeToastStack(mCurrentInputView.findViewById(R.id.fake_toast_stack), mMainKeyboardFrame, editorTopOnScreen);
 
         mKeyboardViewWrapper = mCurrentInputView.findViewById(R.id.keyboard_view_wrapper);
         mKeyboardViewWrapper.setKeyboardActionListener(mLatinIME.mKeyboardActionListener);

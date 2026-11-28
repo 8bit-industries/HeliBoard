@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.keyboard
 
+import android.graphics.RectF
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AnimationUtils
+import android.view.inputmethod.CursorAnchorInfo
 import android.widget.TextView
 import helium314.keyboard.latin.R
 
@@ -16,17 +19,85 @@ import helium314.keyboard.latin.R
  *
  * Every message is its own view in [stack], the newest message lowest. Each message disappears after its own time,
  * and at most [MAX_MESSAGES] are shown: a further one removes the oldest.
+ *
+ * The stack starts just above [keyboardFrame], which is only the toolbar in toolbar-only mode. [stack] is laid out at
+ * the bottom of its parent, the input view, and is moved up with a translation only, so it never changes the size of
+ * the input view.
  */
-class FakeToastStack(private val stack: ViewGroup) {
+class FakeToastStack(
+    private val stack: ViewGroup,
+    private val keyboardFrame: View,
+    editorTopOnScreen: Int?,
+) {
+    /** Top of the app's text field on the screen, null if not known. Kept when the input view is recreated. */
+    var editorTopOnScreen = editorTopOnScreen
+        private set
+    private val root = stack.parent as View
     private val handler = Handler(Looper.getMainLooper())
     private val pendingHides = HashMap<View, Runnable>()
+    private val gap = stack.resources.getDimensionPixelSize(R.dimen.fake_toast_gap)
+    private val cursorLinePadding = stack.resources.getDimensionPixelSize(R.dimen.fake_toast_cursor_line_padding)
+
+    init {
+        // follows the keyboard frame, e.g. when switching to the emoji view or to toolbar-only mode
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> position() }
+    }
 
     fun show(text: CharSequence, durationMillis: Long) {
         val toast = createToast(text)
         while (stack.childCount >= MAX_MESSAGES) remove(stack.getChildAt(0))
         stack.addView(toast)
         toast.startAnimation(AnimationUtils.loadAnimation(stack.context, R.anim.fade_in))
+        position()
         scheduleHide(toast, durationMillis)
+    }
+
+    /**
+     * Takes the position of the app's text field from what the app reports, null when a new field starts.
+     * Messages that are showing move at once.
+     */
+    fun onCursorAnchorInfo(info: CursorAnchorInfo?) {
+        editorTopOnScreen = editorTopOnScreen(info)
+        position()
+    }
+
+    private fun editorTopOnScreen(info: CursorAnchorInfo?): Int? {
+        if (info == null) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            info.editorBoundsInfo?.editorBounds?.let {
+                val bounds = RectF(it)
+                info.matrix.mapRect(bounds)
+                return bounds.top.toInt()
+            }
+        }
+        // only the cursor line is known, assume the field starts a bit above it
+        if (info.insertionMarkerTop.isNaN()) return null
+        val point = floatArrayOf(info.insertionMarkerHorizontal.takeUnless { it.isNaN() } ?: 0f, info.insertionMarkerTop)
+        info.matrix.mapPoints(point)
+        return point[1].toInt() - cursorLinePadding
+    }
+
+    /** Moves the bottom of the stack to where messages start. */
+    private fun position() {
+        if (stack.childCount == 0) return
+        val height = root.height
+        val aboveKeyboard = (if (keyboardFrame.visibility == View.VISIBLE) height - keyboardFrame.top else 0) + gap
+        val editorFromBottom = editorTopOnScreen?.let { editorTop ->
+            val rootTop = IntArray(2).also { root.getLocationOnScreen(it) }[1]
+            height - (editorTop - rootTop)
+        }
+        // a field that reaches far up, e.g. a full screen editor or a search field at the top, can't be avoided
+        val fromBottom = if (editorFromBottom != null && editorFromBottom + gap > aboveKeyboard
+                && editorFromBottom <= height * MAX_EDITOR_TOP_FRACTION)
+            editorFromBottom + gap
+        else aboveKeyboard
+        // a floating keyboard has an input view of its own size, keep the stack inside it
+        stack.translationY = -fromBottom.coerceAtMost(height - stack.height).coerceAtLeast(0).toFloat()
+    }
+
+    /** Removes all messages at once, for when the input view is replaced. */
+    fun clear() {
+        while (stack.childCount > 0) remove(stack.getChildAt(0))
     }
 
     private fun createToast(text: CharSequence): TextView {
@@ -60,5 +131,7 @@ class FakeToastStack(private val stack: ViewGroup) {
 
     companion object {
         const val MAX_MESSAGES = 3
+        /** Messages are not placed above a text field whose top is higher than this part of the input view, from its bottom. */
+        private const val MAX_EDITOR_TOP_FRACTION = 0.6f
     }
 }
