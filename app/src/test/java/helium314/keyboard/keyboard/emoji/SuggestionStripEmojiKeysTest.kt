@@ -112,4 +112,13 @@ class SuggestionStripEmojiKeysTest {
         assertEquals(false, press(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON))
         assertEquals(-1, strip.selected)
     }
+
+    // the strip has no categories
+    @Test fun tabDropsTheSelectionAndActsOnTheText() {
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals(false, press(KeyEvent.KEYCODE_TAB))
+        assertEquals(-1, strip.selected)
+        assertEquals(emptyList(), strip.categoryChanges)
+    }
 }

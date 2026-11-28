@@ -225,8 +225,8 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
         long closestDistance = Long.MAX_VALUE;
         for (final Key key : keyboard.getSortedKeys()) {
             if (key.isSpacer()) continue;
-            final long dx = key.getX() + key.getWidth() / 2 - x;
-            final long dy = key.getY() + key.getHeight() / 2 - y;
+            final long dx = centerX(key) - x;
+            final long dy = centerY(key) - y;
             final long distance = dx * dx + dy * dy;
             if (distance < closestDistance) {
                 closest = key;
@@ -251,13 +251,21 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
         onUpEvent(touchXOnKey(key), touchYOnKey(key), pointerId, 0);
     }
 
+    private static int centerX(final Key key) {
+        return key.getX() + key.getWidth() / 2;
+    }
+
+    private static int centerY(final Key key) {
+        return key.getY() + key.getHeight() / 2;
+    }
+
     // the key detector corrects a touch point, e.g. by the padding
     private int touchXOnKey(final Key key) {
-        return key.getX() + key.getWidth() / 2 - mKeyDetector.getTouchX(0);
+        return centerX(key) - mKeyDetector.getTouchX(0);
     }
 
     private int touchYOnKey(final Key key) {
-        return key.getY() + key.getHeight() / 2 - mKeyDetector.getTouchY(0);
+        return centerY(key) - mKeyDetector.getTouchY(0);
     }
 
     @Override

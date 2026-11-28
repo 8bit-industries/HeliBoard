@@ -440,11 +440,8 @@ class InputLogicTest {
         latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
         setText("hi :shrug")
         stripEmoji.shown = true
-        listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_LEFT,
-            KeyEvent.KEYCODE_ENTER).forEach {
-            assertEquals(true, hardwareKeyDown(it), "press of ${KeyEvent.keyCodeToString(it)}")
-            assertEquals(true, hardwareKeyUp(it), "release of ${KeyEvent.keyCodeToString(it)}")
-        }
+        assertTakenOnPressAndRelease(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_ENTER)
         assertEquals(listOf(1), stripEmoji.entered)
         assertEquals("hi :shrug", text)
     }
@@ -453,10 +450,7 @@ class InputLogicTest {
         latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
         setText("hi :shrug")
         startInlineEmojiSearch(listOf("🤷", "🙆", "🙅"))
-        listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_ENTER).forEach {
-            assertEquals(true, hardwareKeyDown(it), "press of ${KeyEvent.keyCodeToString(it)}")
-            assertEquals(true, hardwareKeyUp(it), "release of ${KeyEvent.keyCodeToString(it)}")
-        }
+        assertTakenOnPressAndRelease(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_ENTER)
         assertEquals("hi 🙆", text)
     }
 
@@ -477,10 +471,7 @@ class InputLogicTest {
         assertEquals(true, stripEmoji.variantsShowing)
         assertEquals("hi :shrug", text)
 
-        listOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_ENTER).forEach {
-            assertEquals(true, hardwareKeyDown(it), "press of ${KeyEvent.keyCodeToString(it)}")
-            assertEquals(true, hardwareKeyUp(it), "release of ${KeyEvent.keyCodeToString(it)}")
-        }
+        assertTakenOnPressAndRelease(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_ENTER)
         assertEquals("hi 🙆🏽", text)
     }
 
@@ -1312,6 +1303,12 @@ class InputLogicTest {
         val handled = latinIME.onKeyUp(keyCode, KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, metaState))
         handleMessages()
         return handled
+    }
+
+    /** Presses and releases each key, and checks that the input method takes both. */
+    private fun assertTakenOnPressAndRelease(vararg keyCodes: Int) = keyCodes.forEach {
+        assertEquals(true, hardwareKeyDown(it), "press of ${KeyEvent.keyCodeToString(it)}")
+        assertEquals(true, hardwareKeyUp(it), "release of ${KeyEvent.keyCodeToString(it)}")
     }
 
     /** Hardware keyboard support on, English (US) and Dutch enabled, in this order, and English selected. */

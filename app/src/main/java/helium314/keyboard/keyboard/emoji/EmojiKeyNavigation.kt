@@ -64,6 +64,7 @@ class EmojiKeyNavigation @JvmOverloads constructor(
         fun removeCallbacks(action: Runnable): Boolean
     }
 
+    private val inStrip = surface == Surface.SUGGESTION_STRIP
     private val keysDown = HashSet<Int>()
     private var category = -1
     private var selected = -1
@@ -104,7 +105,7 @@ class EmojiKeyNavigation @JvmOverloads constructor(
         if (!grid.isShown()) return false
         if (!isTaken(event)) {
             // in the strip the key changes the text, and so the search results
-            if (surface == Surface.SUGGESTION_STRIP) reset()
+            if (inStrip) reset()
             else if (isShowingVariants()) closeVariants()
             return false
         }
@@ -123,14 +124,13 @@ class EmojiKeyNavigation @JvmOverloads constructor(
                 isEnter(event.keyCode) -> {
                     grid.enterVariant(variant)
                     variant = -1
-                    if (surface == Surface.SUGGESTION_STRIP) reset() // the variant replaced the search
+                    onEntered()
                 }
                 event.keyCode == KeyEvent.KEYCODE_ESCAPE -> closeVariants()
             }
             return true
         }
-        if (surface == Surface.SUGGESTION_STRIP
-            && (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_ESCAPE)) {
+        if (inStrip && (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_ESCAPE)) {
             reset() // the strip is one row, up leaves it, and escape leaves it without closing anything
             return true
         }
@@ -162,11 +162,16 @@ class EmojiKeyNavigation @JvmOverloads constructor(
                 enterPending = false
                 if (hasSelection()) {
                     grid.enter(selected)
-                    if (surface == Surface.SUGGESTION_STRIP) reset() // the emoji replaced the search
+                    onEntered()
                 }
             }
         }
         return true
+    }
+
+    // in the strip the emoji replaced the search, the results are gone
+    private fun onEntered() {
+        if (inStrip) reset()
     }
 
     private fun onLongPress() {
@@ -205,10 +210,9 @@ class EmojiKeyNavigation @JvmOverloads constructor(
     private fun isTaken(event: KeyEvent): Boolean {
         if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
         // in the strip a plain Down enters the selection, until then the other keys act on the text
-        if (surface == Surface.SUGGESTION_STRIP && !hasSelection())
-            return event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && !event.isShiftPressed
-        return direction(event.keyCode) != null || isEnter(event.keyCode)
-            || event.keyCode == KeyEvent.KEYCODE_TAB || event.keyCode == KeyEvent.KEYCODE_ESCAPE
+        if (inStrip && !hasSelection()) return event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && !event.isShiftPressed
+        return direction(event.keyCode) != null || isEnter(event.keyCode) || event.keyCode == KeyEvent.KEYCODE_ESCAPE
+            || (event.keyCode == KeyEvent.KEYCODE_TAB && !inStrip) // the strip has no categories
     }
 
     private fun isEnter(keyCode: Int) = keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
