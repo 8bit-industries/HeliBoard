@@ -37,8 +37,6 @@ class FakeToastTest {
 
     init {
         keyboardSwitcher.reloadMainKeyboard()
-        // KeyboardSwitcher is a singleton and keeps the field position of the previous test across input views
-        keyboardSwitcher.onCursorAnchorInfo(null)
     }
 
     private val stack get() = inputView.findViewById<ViewGroup>(R.id.fake_toast_stack)
@@ -124,18 +122,15 @@ class FakeToastTest {
         assertEquals(keyboardFrame.top - dp(12), stackBottom())
     }
 
-    @Test fun aNewInputViewWhileAMessageShowsKeepsTheFieldPosition() {
-        layOut()
-        latinIME.onUpdateCursorAnchorInfo(fieldAt(top = 1500f))
+    @Test fun aNewInputViewWhileMessagesShowDropsThemAndShowsNewOnes() {
         keyboardSwitcher.showToast("old", true)
+        val oldStack = stack
         // as on a theme change or rotation
         inputView = keyboardSwitcher.onCreateInputView(latinIME, true) as ViewGroup
         keyboardSwitcher.reloadMainKeyboard()
-        layOut()
+        assertEquals(0, oldStack.childCount)
         keyboardSwitcher.showToast("new", true)
-        layOut()
         assertEquals(listOf("new"), shownTexts())
-        assertEquals(1500 - dp(12), stackBottom())
         idle(4000)
         assertEquals(emptyList(), shownTexts())
     }

@@ -21,18 +21,12 @@ import helium314.keyboard.latin.R
  * and at most [MAX_MESSAGES] are shown: a further one removes the oldest.
  *
  * The stack starts just above [keyboardFrame], which is only the toolbar in toolbar-only mode. [stack] is laid out at
- * the bottom of its parent, the input view, and is moved up with a translation only, so it never changes the size of
+ * the bottom of [inputView], its parent, and is moved up with a translation only, so it never changes the size of
  * the input view.
  */
-class FakeToastStack(
-    private val stack: ViewGroup,
-    private val keyboardFrame: View,
-    editorTopOnScreen: Int?,
-) {
-    /** Top of the app's text field on the screen, null if not known. Kept when the input view is recreated. */
-    var editorTopOnScreen = editorTopOnScreen
-        private set
-    private val root = stack.parent as View
+class FakeToastStack(private val inputView: View, private val stack: ViewGroup, private val keyboardFrame: View) {
+    /** Top of the app's text field on the screen, null if not known. */
+    private var editorTopOnScreen: Int? = null
     private val handler = Handler(Looper.getMainLooper())
     private val pendingHides = HashMap<View, Runnable>()
     private val gap = stack.resources.getDimensionPixelSize(R.dimen.fake_toast_gap)
@@ -40,7 +34,7 @@ class FakeToastStack(
 
     init {
         // follows the keyboard frame, e.g. when switching to the emoji view or to toolbar-only mode
-        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> position() }
+        inputView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> position() }
     }
 
     fun show(text: CharSequence, durationMillis: Long) {
@@ -80,11 +74,11 @@ class FakeToastStack(
     /** Moves the bottom of the stack to where messages start. */
     private fun position() {
         if (stack.childCount == 0) return
-        val height = root.height
+        val height = inputView.height
         val aboveKeyboard = (if (keyboardFrame.visibility == View.VISIBLE) height - keyboardFrame.top else 0) + gap
         val editorFromBottom = editorTopOnScreen?.let { editorTop ->
-            val rootTop = IntArray(2).also { root.getLocationOnScreen(it) }[1]
-            height - (editorTop - rootTop)
+            val inputViewTop = IntArray(2).also { inputView.getLocationOnScreen(it) }[1]
+            height - (editorTop - inputViewTop)
         }
         // a field that reaches far up, e.g. a full screen editor or a search field at the top, can't be avoided
         val fromBottom = if (editorFromBottom != null && editorFromBottom + gap > aboveKeyboard
@@ -130,7 +124,7 @@ class FakeToastStack(
     }
 
     companion object {
-        const val MAX_MESSAGES = 3
+        private const val MAX_MESSAGES = 3
         /** Messages are not placed above a text field whose top is higher than this part of the input view, from its bottom. */
         private const val MAX_EDITOR_TOP_FRACTION = 0.6f
     }

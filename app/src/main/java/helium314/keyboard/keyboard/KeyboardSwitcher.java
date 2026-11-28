@@ -536,13 +536,9 @@ public final class KeyboardSwitcher {
         mMainKeyboardFrame = mCurrentInputView.findViewById(R.id.main_keyboard_frame);
         mEmojiPalettesView = mCurrentInputView.findViewById(R.id.emoji_palettes_view);
         mClipboardHistoryView = mCurrentInputView.findViewById(R.id.clipboard_history_view);
-        // messages showing in the old input view are lost, but the position of the text field is still valid
-        Integer editorTopOnScreen = null;
-        if (mFakeToasts != null) {
-            editorTopOnScreen = mFakeToasts.getEditorTopOnScreen();
-            mFakeToasts.clear();
-        }
-        mFakeToasts = new FakeToastStack(mCurrentInputView.findViewById(R.id.fake_toast_stack), mMainKeyboardFrame, editorTopOnScreen);
+        // messages showing in the old input view are lost; the app reports its text field again (InputLogic.startInput)
+        if (mFakeToasts != null) mFakeToasts.clear();
+        mFakeToasts = new FakeToastStack(mCurrentInputView, mCurrentInputView.findViewById(R.id.fake_toast_stack), mMainKeyboardFrame);
 
         mKeyboardViewWrapper = mCurrentInputView.findViewById(R.id.keyboard_view_wrapper);
         mKeyboardViewWrapper.setKeyboardActionListener(mLatinIME.mKeyboardActionListener);
