@@ -22,6 +22,9 @@ import java.util.List;
 
 /**
  * A class for detecting Emoji-Alt physical key.
+ * A hotkey that is a modifier, e.g. Left Alt, acts when it is released without another key pressed in between.
+ * A hotkey that is a chord ending in another key, e.g. Alt+K, acts when that key is pressed, and takes the key: its
+ * press and release go nowhere else.
  */
 public final class EmojiAltPhysicalKeyDetector {
     private static final String TAG = "EmojiAltPhysKeyDetector";
@@ -37,6 +40,8 @@ public final class EmojiAltPhysicalKeyDetector {
 
         boolean mCanFire;
         int mMetaState;
+        // the key that ended a chord, its release is taken too
+        int mTakenKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
         public EmojiHotKeys(final String name, HotKeySet keySet) {
             mName = name;
@@ -44,13 +49,23 @@ public final class EmojiAltPhysicalKeyDetector {
             mCanFire = false;
         }
 
-        public void onKeyDown(@NonNull final KeyEvent keyEvent) {
+        /** @return whether the key is taken */
+        public boolean onKeyDown(@NonNull final KeyEvent keyEvent) {
             if (DEBUG) {
                 Log.d(TAG, "EmojiHotKeys.onKeyDown() - " + mName + " - considering " + keyEvent);
             }
 
             final Pair<Integer, Integer> key =
                     Pair.create(keyEvent.getKeyCode(), keyEvent.getMetaState());
+            if (mKeySet.contains(key) && !KeyEvent.isModifierKey(keyEvent.getKeyCode())) {
+                // a chord: act once on the press, also when the key is held
+                mCanFire = false;
+                mTakenKeyCode = keyEvent.getKeyCode();
+                if (keyEvent.getRepeatCount() == 0) {
+                    action();
+                }
+                return true;
+            }
             if (mKeySet.contains(key)) {
                 if (DEBUG) {
                    Log.d(TAG, "EmojiHotKeys.onKeyDown() - " + mName + " - enabling action");
@@ -63,14 +78,20 @@ public final class EmojiAltPhysicalKeyDetector {
                 }
                 mCanFire = false;
             }
+            return false;
         }
 
-        public void onKeyUp(@NonNull final KeyEvent keyEvent) {
+        /** @return whether the key is taken */
+        public boolean onKeyUp(@NonNull final KeyEvent keyEvent) {
             if (DEBUG) {
                 Log.d(TAG, "EmojiHotKeys.onKeyUp() - " + mName + " - considering " + keyEvent);
             }
 
             final int keyCode = keyEvent.getKeyCode();
+            if (keyCode == mTakenKeyCode) {
+                mTakenKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+                return true;
+            }
             int metaState = keyEvent.getMetaState();
             if (KeyEvent.isModifierKey(keyCode)) {
                  // Try restoring meta stat in case the released key was a modifier.
@@ -104,6 +125,7 @@ public final class EmojiAltPhysicalKeyDetector {
                 }
                 mCanFire = false;
             }
+            return false;
         }
 
         protected abstract void action();
@@ -135,28 +157,34 @@ public final class EmojiAltPhysicalKeyDetector {
         mHotKeysList.add(symbolsHotKeys);
     }
 
-    public void onKeyDown(@NonNull final KeyEvent keyEvent) {
+    /** Must see every key press, a key pressed together with a modifier hotkey cancels it. @return whether the key is taken */
+    public boolean onKeyDown(@NonNull final KeyEvent keyEvent) {
         if (DEBUG) {
             Log.d(TAG, "onKeyDown(): " + keyEvent);
         }
 
+        boolean taken = false;
         if (shouldProcessEvent(keyEvent)) {
             for (EmojiHotKeys hotKeys : mHotKeysList) {
-                hotKeys.onKeyDown(keyEvent);
+                taken |= hotKeys.onKeyDown(keyEvent);
             }
         }
+        return taken;
     }
 
-    public void onKeyUp(@NonNull final KeyEvent keyEvent) {
+    /** @return whether the key is taken */
+    public boolean onKeyUp(@NonNull final KeyEvent keyEvent) {
         if (DEBUG) {
             Log.d(TAG, "onKeyUp(): " + keyEvent);
         }
 
+        boolean taken = false;
         if (shouldProcessEvent(keyEvent)) {
             for (EmojiHotKeys hotKeys : mHotKeysList) {
-                hotKeys.onKeyUp(keyEvent);
+                taken |= hotKeys.onKeyUp(keyEvent);
             }
         }
+        return taken;
     }
 
     private static boolean shouldProcessEvent(@NonNull final KeyEvent keyEvent) {

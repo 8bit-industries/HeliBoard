@@ -9,9 +9,11 @@ package helium314.keyboard.keyboard.emoji;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.TypedArray;
+import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.util.AttributeSet;
 import android.widget.LinearLayout;
@@ -40,10 +42,13 @@ import helium314.keyboard.keyboard.PopupKeysKeyboardView;
 import helium314.keyboard.keyboard.PopupKeysPanel;
 import helium314.keyboard.keyboard.internal.PopupKeySpec;
 import helium314.keyboard.latin.R;
+import helium314.keyboard.latin.common.ColorType;
 import helium314.keyboard.latin.common.CoordinateUtils;
 import helium314.keyboard.latin.settings.Settings;
 import kotlin.Unit;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.WeakHashMap;
 
 /**
@@ -93,6 +98,12 @@ public final class EmojiPageKeyboardView extends KeyboardView implements
     // TODO: Consider extending to support multiple popup keys panels
     private PopupKeysPanel mPopupKeysPanel;
 
+    // Selection with a hardware keyboard
+    private final Paint mSelectionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final float mSelectionInset;
+    private final float mSelectionCornerRadius; // fraction of the shorter side of the key
+    @Nullable private Key mSelectedVariant;
+
     public EmojiPageKeyboardView(final Context context, final AttributeSet attrs) {
         this(context, attrs, R.attr.keyboardViewStyle);
     }
@@ -117,6 +128,91 @@ public final class EmojiPageKeyboardView extends KeyboardView implements
         mDescriptionView = mPopupKeysKeyboardContainer.findViewById(R.id.description_view);
         mPopupKeysKeyboardView = mPopupKeysKeyboardContainer.findViewById(R.id.popup_keys_keyboard_view);
         setFitsSystemWindows(false);
+        mSelectionInset = getResources().getDimension(R.dimen.config_emoji_keyboard_selection_inset);
+        mSelectionCornerRadius = getResources().getFraction(R.fraction.config_emoji_keyboard_selection_corner_radius, 1, 1);
+    }
+
+    // The emoji selected with a hardware keyboard gets a rounded background in the color of the selected category,
+    // the emoji is drawn on top of it.
+    @Override
+    protected void onDrawKeyBackground(@NonNull final Key key, @NonNull final Canvas canvas,
+            @NonNull final Drawable background) {
+        if (!mEmojiViewCallback.isSelectedByHardwareKeyboard(key)) {
+            super.onDrawKeyBackground(key, canvas, background);
+            return;
+        }
+        final int width = key.getDrawWidth();
+        final int height = key.getHeight();
+        final float radius = mSelectionCornerRadius * Math.min(width, height);
+        mSelectionPaint.setColor(Settings.getValues().mColors.get(ColorType.EMOJI_CATEGORY_SELECTED));
+        canvas.drawRoundRect(mSelectionInset, mSelectionInset, width - mSelectionInset, height - mSelectionInset,
+                radius, radius, mSelectionPaint);
+    }
+
+    // The variants of an emoji opened with a hardware keyboard are driven through the same entry points as a finger
+    // on the popup, so a variant is shown pressed and entered like a touch does.
+
+    /**
+     * Opens the variants of the key, as a long press does, and selects the variant closest to the key.
+     * @return the index of the selected variant in {@link #getVariantKeys()}, -1 if the key has no variants
+     */
+    public int showVariants(@NonNull final Key key) {
+        if (key.getPopupKeys() == null || isShowingPopupKeysPanel()) return -1;
+        mLastX = key.getX() + key.getWidth() / 2;
+        mLastY = key.getY() + key.getHeight() / 2;
+        onLongPressed(key);
+        if (!isShowingPopupKeysPanel()) return -1;
+        final List<Key> variants = getVariantKeys();
+        if (mPopupKeysKeyboardView.getVisibility() != VISIBLE || variants.isEmpty()) {
+            dismissPopupKeysPanel();
+            return -1;
+        }
+        final int x = mPopupKeysKeyboardView.translateX(mLastX);
+        final int y = mPopupKeysKeyboardView.translateY(mLastY);
+        int closest = 0;
+        for (int i = 1; i < variants.size(); i++) {
+            if (distanceSquared(variants.get(i), x, y) < distanceSquared(variants.get(closest), x, y)) closest = i;
+        }
+        selectVariant(variants.get(closest));
+        return closest;
+    }
+
+    private static long distanceSquared(final Key key, final int x, final int y) {
+        final long dx = key.getX() + key.getWidth() / 2 - x;
+        final long dy = key.getY() + key.getHeight() / 2 - y;
+        return dx * dx + dy * dy;
+    }
+
+    /** The keys of the variants that are showing. */
+    @NonNull
+    public List<Key> getVariantKeys() {
+        final Keyboard keyboard = mPopupKeysKeyboardView.getKeyboard();
+        return keyboard == null ? Collections.emptyList() : keyboard.getSortedKeys();
+    }
+
+    public void selectVariant(@NonNull final Key variant) {
+        mSelectedVariant = variant;
+        mPopupKeysKeyboardView.onMoveEvent(variant.getX() + variant.getWidth() / 2,
+                variant.getY() + variant.getHeight() / 2, mPointerId, 0);
+    }
+
+    /** Enters the variant and closes the variants. */
+    public void enterVariant(@NonNull final Key variant) {
+        if (isShowingPopupKeysPanel()) {
+            mPopupKeysKeyboardView.onUpEvent(variant.getX() + variant.getWidth() / 2,
+                    variant.getY() + variant.getHeight() / 2, mPointerId, 0);
+        }
+        mSelectedVariant = null;
+        dismissPopupKeysPanel();
+    }
+
+    public void dismissVariants() {
+        if (mSelectedVariant != null) {
+            // the popup keyboard is kept for the next time, it must not show the variant pressed
+            mSelectedVariant.onReleased();
+            mSelectedVariant = null;
+        }
+        dismissPopupKeysPanel();
     }
 
     @Override

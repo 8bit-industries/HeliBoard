@@ -28,4 +28,11 @@ public interface EmojiViewCallback {
     String getDescription(String emoji);
 
     void onRemoveRecentsKey(Key key);
+
+    /**
+     * Whether the key is the one selected with a hardware keyboard, which is drawn with a selection background.
+     */
+    default boolean isSelectedByHardwareKeyboard(Key key) {
+        return false;
+    }
 }

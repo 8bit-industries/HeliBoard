@@ -72,21 +72,30 @@ class KeyboardActionListenerImpl(
     }
 
     override fun onKeyUp(keyCode: Int, keyEvent: KeyEvent): Boolean {
-        emojiAltPhysicalKeyDetector.onKeyUp(keyEvent)
+        if (emojiAltPhysicalKeyDetector.onKeyUp(keyEvent))
+            return true
         if (!settings.current.mEnableHardwareKeyboard)
             return false
         if (languageSwitchShortcut.onKeyUp(keyEvent))
+            return true
+        if (keyboardSwitcher.emojiKeyNavigation?.onKeyUp(keyEvent) == true)
             return true
 
         val keyIdentifier = keyEvent.deviceId.toLong() shl 32 + keyEvent.keyCode
         return inputLogic.mCurrentlyPressedHardwareKeys.remove(keyIdentifier)
     }
 
+    // The order of the checks decides which one gets a key, see InputLogicTest.hardwareKeyHandlingOrder.
     override fun onKeyDown(keyCode: Int, keyEvent: KeyEvent): Boolean {
-        emojiAltPhysicalKeyDetector.onKeyDown(keyEvent)
+        // first: the emoji hotkeys must see every key, and a chord is taken before it reaches anything else
+        if (emojiAltPhysicalKeyDetector.onKeyDown(keyEvent))
+            return true
         if (!settings.current.mEnableHardwareKeyboard)
             return false
         if (languageSwitchShortcut.onKeyDown(keyEvent))
+            return true
+        // the emoji view takes only a few keys, letters still reach the text field below
+        if (keyboardSwitcher.emojiKeyNavigation?.onKeyDown(keyEvent) == true)
             return true
 
         val event: Event

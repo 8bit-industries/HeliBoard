@@ -74,6 +74,10 @@
     <fraction name="config_emoji_keyboard_key_letter_size">78%p</fraction>
     <fraction name="config_emoji_keyboard_key_label_size">78%p</fraction>
     <integer name="config_emoji_keyboard_max_recents_key_count">32</integer>
+    <!-- background of the emoji selected with a hardware keyboard: space to the key's edges, and corner radius as a
+         fraction of the key's shorter side -->
+    <dimen name="config_emoji_keyboard_selection_inset">2dp</dimen>
+    <fraction name="config_emoji_keyboard_selection_corner_radius">22%</fraction>
 
     <!-- Clipboard keyboard -->
     <integer name="config_clipboard_keyboard_col_count">2</integer>
@@ -96,6 +100,9 @@
          Used in EmojiAltPhysicalKeyDetector and KeyboardSwitcher. -->
     <string-array name="keyboard_switcher_emoji" translatable="false">
         <item>57,16</item> <!-- KeyEvent.KEYCODE_ALT_LEFT , KeyEvent.META_ALT_LEFT_ON -->
+        <!-- KeyEvent.KEYCODE_K , KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON: the emoji key of the Clicks Power
+             Keyboard sends this chord -->
+        <item>39,18</item>
     </string-array>
 
     <!-- Key codes of hardware keys that can be used to toggle the Symbols (Shifted) layout.
