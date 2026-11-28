@@ -120,6 +120,33 @@ class InputLogicTest {
         handleMessages()
     }
 
+    // e.g. ctrl+space: such shortcuts are left to the system, and must not crash the keyboard (as dead key with invalid code point)
+    @Test fun hardwareSpaceAndEnterWithoutCharacterAreNotHandled() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hello")
+        listOf(
+            KeyEvent.KEYCODE_SPACE to (KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON),
+            KeyEvent.KEYCODE_ENTER to (KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON),
+            KeyEvent.KEYCODE_SPACE to (KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON),
+        ).forEach { (keyCode, metaState) ->
+            assertEquals(false, latinIME.onKeyDown(keyCode, mockHardwareKeyWithoutCharacter(keyCode, metaState)))
+            handleMessages()
+            assertEquals("hello", text)
+        }
+    }
+
+    @Test fun hardwareSpaceAndEnterWithCharacterAreHandled() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        ShadowInputMethodService.currentImeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION // enter inserts a new line
+        setText("hello")
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE))
+        assertEquals("hello ", text)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_ENTER))
+        assertEquals("hello \n", text)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_ENTER, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON))
+        assertEquals("hello \n\n", text)
+    }
+
     @Test fun delete() {
         setText("hello there ")
         functionalKeyPress(KeyCode.DELETE)
@@ -803,6 +830,23 @@ class InputLogicTest {
         return latinIME.onKeyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
     }
 
+    private fun hardwareKeyDown(keyCode: Int, metaState: Int = 0): Boolean {
+        val handled = latinIME.onKeyDown(keyCode, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState))
+        handleMessages()
+        return handled
+    }
+
+    // Robolectric's key character map returns a character for space and enter even with ctrl or alt pressed,
+    // so a real KeyEvent can't show what a device returns
+    private fun mockHardwareKeyWithoutCharacter(keyCode: Int, metaState: Int): KeyEvent {
+        val event = Mockito.mock(KeyEvent::class.java)
+        Mockito.`when`(event.action).thenReturn(KeyEvent.ACTION_DOWN)
+        Mockito.`when`(event.keyCode).thenReturn(keyCode)
+        Mockito.`when`(event.metaState).thenReturn(metaState)
+        Mockito.`when`(event.unicodeChar).thenReturn(0)
+        return event
+    }
+
     private fun functionalKeyPress(keyCode: Int) {
         require(keyCode < 0) { "not a functional key code: $keyCode" }
         latinIME.onEvent(Event.createSoftwareKeypressEvent(Event.NOT_A_CODE_POINT, keyCode, 0, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false))
@@ -884,6 +928,7 @@ class InputLogicTest {
         // restarting is false, so this is seen as a new text field
         val ei = EditorInfo()
         ei.inputType = currentInputType
+        ei.imeOptions = ShadowInputMethodService.currentImeOptions
         latinIME.mHandler.onStartInput(ei, false)
         latinIME.mHandler.onStartInputView(ei, false)
         handleMessages() // this is important so the composing span is set correctly
