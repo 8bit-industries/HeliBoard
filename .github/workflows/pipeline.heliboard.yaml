@@ -5,16 +5,15 @@ name: HeliBoard
 # exactly as upstream has it, so this file and the job.*.yaml templates
 # beside it exist on `beta` and on the branches cut from it.
 #
-# What a run produces depends on how it starts:
+# Every run is given a version first, and the APK is named after it:
 #
-#   merge to beta, or by hand on beta   GitHub Release with the signed APK
-#   by hand on another branch           signed APK as a workflow artifact
-#   pull request                        unsigned APK as a workflow artifact
+#   merge to beta, or by hand on beta   heliboard-4.2-8bit-beta.3.apk              signed, GitHub Release
+#   by hand on another branch           heliboard-4.2-8bit-<branch>.7.apk          signed, workflow artifact
+#   pull request                        heliboard-4.2-8bit-<branch>.8-unsigned.apk unsigned, workflow artifact
 #
-# Only `beta` is ever released. A branch is tried out from its artifact.
-#
-# Releases are tagged v<version>-8bit-beta.<counter>, e.g. v4.2-8bit-beta.3,
-# and a commit is released once; job.version-release.yaml has the rule.
+# Only `beta` is ever released, under the tag v<version>, and a commit only
+# once. A branch is tried out from its artifact. job.version.yaml has the
+# rule for the version.
 #
 # No `paths` filter on purpose: `scan / gitleaks`, `test / gradle` and
 # `build / apk` are required status checks, and a required check whose
@@ -39,6 +38,11 @@ jobs:
   scan:
     uses: ./.github/workflows/job.scan.yaml
 
+  # Before the build, so the build can name the APK after the version.
+  version:
+    needs: [scan]
+    uses: ./.github/workflows/job.version.yaml
+
   # The `runTests` build type skips the tests upstream knows to fail. Since
   # Android Gradle plugin 9, unit-test tasks exist for the debug build type
   # only unless that default is switched off, hence the property.
@@ -62,36 +66,29 @@ jobs:
   # it only has to prove the code builds, and the signing key stays out of
   # runs that a pull request can change. Every other run signs.
   build:
-    needs: [scan]
+    needs: [scan, version]
     uses: ./.github/workflows/job.build-android.yaml
     with:
       task: assembleRelease
       apk-directory: app/build/outputs/apk/release
       sign: ${{ github.event_name != 'pull_request' }}
+      apk-name: heliboard-${{ needs.version.outputs.version }}
+      expected-version-name: ${{ needs.version.outputs.upstream-version }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
-  # `beta` only: names the release and says whether this commit still has to
-  # be released. The naming rule is in the job template.
-  version:
-    needs: [build]
-    if: github.ref == 'refs/heads/beta' && github.event_name != 'pull_request'
-    uses: ./.github/workflows/job.version-release.yaml
-    with:
-      version-name: ${{ needs.build.outputs.version-name }}
-
-  # Only `beta` is released: `version` runs nowhere else, and a job whose
-  # `needs` was skipped is skipped with it.
+  # Only `beta` is released: `version` says so, and says no for a commit
+  # that is released already.
   release:
-    needs: [test, build, version]
+    needs: [version, test, build]
     if: needs.version.outputs.publish == 'true'
     permissions:
       contents: write
     uses: ./.github/workflows/job.release-github.yaml
     with:
-      artifact-name: apk
+      artifact-name: ${{ needs.build.outputs.artifact-name }}
       tag: ${{ needs.version.outputs.tag }}
       title: ${{ needs.version.outputs.title }}

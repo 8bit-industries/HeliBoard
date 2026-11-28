@@ -1,5 +1,5 @@
-# Job template: build the APKs of one build variant, optionally sign them,
-# and hand them on as a workflow artifact.
+# Job template: build the APK of one build variant, optionally sign it,
+# name it, and hand it on as a workflow artifact.
 # Called by pipeline.heliboard.yaml; never triggered directly.
 #
 # This repository's own file, like the two actions it uses -- unlike the job
@@ -31,11 +31,22 @@ on:
         required: false
         type: boolean
         default: true
-      artifact-name:
-        description: Name of the workflow artifact the APKs are uploaded as.
+      apk-name:
+        description: >-
+          Name of the APK without `.apk`, and of the workflow artifact it is
+          uploaded as, e.g. heliboard-4.2-8bit-beta.3. An unsigned build
+          gets `-unsigned` appended, so it is never taken for one that
+          installs.
+        required: true
+        type: string
+      expected-version-name:
+        description: >-
+          versionName the APK must carry. The build fails when it differs,
+          so a name decided before the build cannot drift from what is
+          inside. Empty skips the check.
         required: false
         type: string
-        default: apk
+        default: ""
       java-version:
         description: JDK major version to build with.
         required: false
@@ -62,8 +73,11 @@ on:
         description: versionCode of the built application, read back from the APK.
         value: ${{ jobs.build.outputs.version-code }}
       signed:
-        description: Whether the uploaded APKs are signed ("true" or "false").
+        description: Whether the uploaded APK is signed ("true" or "false").
         value: ${{ jobs.build.outputs.signed }}
+      artifact-name:
+        description: Name of the workflow artifact holding the APK; the APK's name without `.apk`.
+        value: ${{ jobs.build.outputs.artifact-name }}
 
 permissions:
   contents: read
@@ -77,12 +91,15 @@ jobs:
       version-name: ${{ steps.version.outputs.name }}
       version-code: ${{ steps.version.outputs.code }}
       signed: ${{ inputs.sign }}
+      artifact-name: ${{ steps.name.outputs.name }}
     env:
       # Through the environment rather than interpolated into the commands,
       # so an input cannot inject shell.
       TASK: ${{ inputs.task }}
       APK_DIRECTORY: ${{ inputs.apk-directory }}
       SIGNED: ${{ inputs.sign }}
+      APK_NAME: ${{ inputs.apk-name }}
+      EXPECTED_VERSION_NAME: ${{ inputs.expected-version-name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -107,7 +124,28 @@ jobs:
           key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
           key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
-      # Read back from the APK rather than parsed out of a build file: it is
+      # Gradle names the file after the versionName and the build type.
+      # The name we want carries the whole version of this run instead.
+      - name: Name APK
+        id: name
+        run: |
+          set -euo pipefail
+          if ! [[ "$APK_NAME" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
+            echo "::error::apk-name '${APK_NAME}' is not usable as a file name."
+            exit 1
+          fi
+          shopt -s nullglob
+          apks=("$APK_DIRECTORY"/*.apk)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "::error::Expected one APK in ${APK_DIRECTORY}, found ${#apks[@]}."
+            exit 1
+          fi
+          name="$APK_NAME"
+          if [ "$SIGNED" != "true" ]; then name="${name}-unsigned"; fi
+          mv -- "${apks[0]}" "${APK_DIRECTORY}/${name}.apk"
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+
+      # Read back from the APK rather than trusted from a build file: it is
       # what Android will see, whatever the build did to produce it.
       - name: Read version
         id: version
@@ -129,6 +167,10 @@ jobs:
             echo "::error::Could not read the version from ${apk}."
             exit 1
           fi
+          if [ -n "$EXPECTED_VERSION_NAME" ] && [ "$name" != "$EXPECTED_VERSION_NAME" ]; then
+            echo "::error::The APK's versionName is '${name}', but this run was versioned for '${EXPECTED_VERSION_NAME}'."
+            exit 1
+          fi
           echo "name=${name}" >> "$GITHUB_OUTPUT"
           echo "code=${code}" >> "$GITHUB_OUTPUT"
           {
@@ -139,10 +181,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload APKs
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.artifact-name }}
+          name: ${{ steps.name.outputs.name }}
           path: ${{ inputs.apk-directory }}/*.apk
           if-no-files-found: error
 
