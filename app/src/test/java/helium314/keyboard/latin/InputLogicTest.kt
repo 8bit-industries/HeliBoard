@@ -102,27 +102,23 @@ class InputLogicTest {
     }
 
     @Test fun hardwareKeyRequestsOneSuggestionStripUpdate() {
-        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
-        val handled = latinIME.onKeyDown(KeyEvent.KEYCODE_C, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C))
-        assertEquals(true, handled)
+        assertEquals(true, hardwareKeyPress(KeyEvent.KEYCODE_C))
         assertEquals("c", composingText)
-        assertEquals(1, delayedMessages.count { it.what == 2 }) // MSG_UPDATE_SUGGESTION_STRIP
+        assertEquals(1, delayedMessages.count { it.what == LatinIME.UIHandler.MSG_UPDATE_SUGGESTION_STRIP })
         handleMessages()
     }
 
     @Test fun hardwareKeyDoesNotReachSoftwareKeyboardLayoutState() {
-        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
-        latinIME.onKeyDown(KeyEvent.KEYCODE_C, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C))
+        hardwareKeyPress(KeyEvent.KEYCODE_C)
         handleMessages()
         assertEquals("c", composingText)
         assertEquals(0, keyboardSwitcherEvents.size)
     }
 
     @Test fun hardwareKeyUpdatesShiftState() {
-        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
         setText("hello")
         shiftStateUpdates = 0
-        latinIME.onKeyDown(KeyEvent.KEYCODE_DEL, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+        hardwareKeyPress(KeyEvent.KEYCODE_DEL)
         assertEquals("hell", text)
         assertEquals(1, shiftStateUpdates) // delete requires an immediate shift state update
         handleMessages()
@@ -1206,6 +1202,12 @@ class InputLogicTest {
         Mockito.`when`(event.isAltPressed).thenReturn(metaState and KeyEvent.META_ALT_ON != 0)
         Mockito.`when`(event.unicodeChar).thenReturn(0)
         return event
+    }
+
+    /** Presses a key on a hardware keyboard with hardware keyboard support on; does not handle the posted messages. */
+    private fun hardwareKeyPress(keyCode: Int): Boolean {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        return latinIME.onKeyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
     }
 
     private fun functionalKeyPress(keyCode: Int) {
