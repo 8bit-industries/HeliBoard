@@ -104,5 +104,8 @@
     <!-- Inset used in Accessibility mode to avoid accidental key presses when a finger slides off the screen. -->
     <dimen name="config_accessibility_edge_slop">8dp</dimen>
 
+    <!-- Finger movement per step of a key swipe: space bar and delete key swipes, and the suggestion strip swipe. -->
+    <dimen name="config_key_swipe_step">10dp</dimen>
+
     <integer name="config_user_dictionary_max_word_length">48</integer>
 </resources>
