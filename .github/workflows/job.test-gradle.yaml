@@ -20,6 +20,11 @@ on:
         required: false
         type: string
         default: "17"
+      ref:
+        description: Git ref to check out instead of the one the workflow runs on.
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -32,6 +37,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Setup Gradle
         uses: ./.github/actions/setup-gradle

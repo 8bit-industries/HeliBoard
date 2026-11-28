@@ -23,6 +23,14 @@ on:
         required: false
         type: boolean
         default: false
+      target:
+        description: >-
+          Commit the tag is created at. Defaults to the commit the workflow
+          runs on; pass the built commit when an earlier job checked out
+          another one.
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -49,6 +57,7 @@ jobs:
           TAG: ${{ inputs.tag }}
           TITLE: ${{ inputs.title }}
           PRERELEASE: ${{ inputs.prerelease }}
+          TARGET: ${{ inputs.target || github.sha }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -59,7 +68,7 @@ jobs:
           fi
 
           {
-            echo "Built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}."
+            echo "Built from ${TARGET} by run ${GITHUB_RUN_ID}."
             echo
             echo '```'
             (cd assets && sha256sum -- *)
@@ -70,7 +79,7 @@ jobs:
           if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
 
           gh release create "$TAG" "${assets[@]}" \
-            --target "$GITHUB_SHA" \
+            --target "$TARGET" \
             --title "${TITLE:-$TAG}" \
             --notes-file notes.md \
             "${flags[@]}"

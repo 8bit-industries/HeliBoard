@@ -41,6 +41,11 @@ on:
         required: false
         type: string
         default: "17"
+      ref:
+        description: Git ref to check out instead of the one the workflow runs on.
+        required: false
+        type: string
+        default: ""
     secrets:
       ANDROID_KEYSTORE_BASE64:
         description: The signing keystore, base64-encoded. Needed when `sign` is true.
@@ -64,6 +69,9 @@ on:
       signed:
         description: Whether the uploaded APKs are signed ("true" or "false").
         value: ${{ jobs.build.outputs.signed }}
+      sha:
+        description: The commit that was checked out and built.
+        value: ${{ jobs.build.outputs.sha }}
 
 permissions:
   contents: read
@@ -77,6 +85,7 @@ jobs:
       version-name: ${{ steps.version.outputs.name }}
       version-code: ${{ steps.version.outputs.code }}
       signed: ${{ inputs.sign }}
+      sha: ${{ steps.commit.outputs.sha }}
     env:
       # Through the environment rather than interpolated into the commands,
       # so an input cannot inject shell.
@@ -85,6 +94,12 @@ jobs:
       SIGNED: ${{ inputs.sign }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Read commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Setup Gradle
         uses: ./.github/actions/setup-gradle
