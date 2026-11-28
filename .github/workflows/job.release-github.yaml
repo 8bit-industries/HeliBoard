@@ -58,7 +58,17 @@ jobs:
             exit 1
           fi
 
+          # GitHub's own changelog: the pull requests merged since the
+          # previous release, and a link comparing the two tags. The first
+          # release of a repository lists everything up to it.
+          gh api "repos/${GH_REPO}/releases/generate-notes" \
+            -f tag_name="$TAG" \
+            -f target_commitish="$GITHUB_SHA" \
+            --jq .body > changelog.md
+
           {
+            cat changelog.md
+            echo
             echo "Built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}."
             echo
             echo '```'
