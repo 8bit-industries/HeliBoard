@@ -1154,6 +1154,12 @@ class InputLogicTest {
         checkConnectionConsistency()
     }
 
+    /** Presses a key on a hardware keyboard with hardware keyboard support on; does not handle the posted messages. */
+    private fun hardwareKeyPress(keyCode: Int): Boolean {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        return latinIME.onKeyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+    }
+
     /** Left Alt + K as the Clicks Power Keyboard sends it: both down with Alt's meta state, released with none. */
     private fun pressEmojiChord() {
         assertEquals(false, hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT))
@@ -1225,12 +1231,6 @@ class InputLogicTest {
         Mockito.`when`(event.isAltPressed).thenReturn(metaState and KeyEvent.META_ALT_ON != 0)
         Mockito.`when`(event.unicodeChar).thenReturn(0)
         return event
-    }
-
-    /** Presses a key on a hardware keyboard with hardware keyboard support on; does not handle the posted messages. */
-    private fun hardwareKeyPress(keyCode: Int): Boolean {
-        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
-        return latinIME.onKeyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
     }
 
     private fun functionalKeyPress(keyCode: Int) {

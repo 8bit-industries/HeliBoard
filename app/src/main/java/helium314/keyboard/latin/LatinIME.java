@@ -1178,6 +1178,16 @@ public class LatinIME extends InputMethodService implements
     }
 
     @Override
+    public boolean onHorizontalSpaceSwipe(final int steps) {
+        return mKeyboardActionListener.onHorizontalSpaceSwipe(steps);
+    }
+
+    @Override
+    public void onEndSpaceSwipe() {
+        mKeyboardActionListener.onEndSpaceSwipe();
+    }
+
+    @Override
     public void onDisplayCompletions(final CompletionInfo[] applicationSpecifiedCompletions) {
         if (DebugFlags.DEBUG_ENABLED) {
             Log.i(TAG, "Received completions:");
