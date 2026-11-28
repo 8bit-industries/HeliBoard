@@ -27,7 +27,7 @@ class LanguageSwitchShortcut(private val latinIME: LatinIME) {
     /**
      * The language at the other end of the list, where the walk resumes when this keyboard is selected again.
      * Set when a hand-over is requested and applied only once it happened, in [onDestroy]: the system may drop the
-     * request without telling, and then the language must stay as it is.
+     * request without telling, and then the language must stay as it is. Any further input shows that it was dropped.
      */
     private var resumeSubtype: InputMethodSubtype? = null
 
@@ -38,17 +38,19 @@ class LanguageSwitchShortcut(private val latinIME: LatinIME) {
     private var languageShownSinceCreated = false
 
     fun onKeyDown(event: KeyEvent): Boolean {
-        // any key reaching this keyboard means that a requested hand-over did not happen
-        resumeSubtype = null
-        if (!Settings.getValues().mHardwareLanguageSwitch) return false
-        if (event.keyCode != KeyEvent.KEYCODE_SPACE || !event.isCtrlPressed || event.isAltPressed || event.isMetaPressed)
-            return false
+        onOtherInput()
+        if (event.keyCode != KeyEvent.KEYCODE_SPACE) return false
+        // a release of an earlier Ctrl+Space that went elsewhere must not swallow the release of this key
+        consumedKeyDown = isShortcut(event)
+        if (!consumedKeyDown || event.repeatCount > 0) return consumedKeyDown
         val subtypes = SubtypeSettings.getEnabledSubtypes(true)
-        if (subtypes.size < 2) return false
-        consumedKeyDown = true
-        if (event.repeatCount > 0) return true
-        val current = subtypes.indexOf(RichInputMethodManager.getInstance().currentSubtype.rawSubtype)
-        val next = current + if (event.isShiftPressed) -1 else 1
+        val current = subtypes.indexOf(currentSubtype())
+        val backward = event.isShiftPressed
+        val next = when {
+            current == -1 -> if (backward) subtypes.lastIndex else 0 // the current language is not enabled, start the walk
+            backward -> current - 1
+            else -> current + 1
+        }
         val nextSubtype = subtypes[next.mod(subtypes.size)]
         if (next !in subtypes.indices) {
             val otherKeyboard = findOtherKeyboard()
@@ -64,6 +66,14 @@ class LanguageSwitchShortcut(private val latinIME: LatinIME) {
         return true
     }
 
+    private fun isShortcut(event: KeyEvent) = Settings.getValues().mHardwareLanguageSwitch
+        && event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed && hasSeveralLanguages()
+
+    /** Called for input other than hardware keys, which also shows that a requested hand-over did not happen. */
+    fun onOtherInput() {
+        resumeSubtype = null
+    }
+
     fun onKeyUp(event: KeyEvent): Boolean {
         if (!consumedKeyDown || event.keyCode != KeyEvent.KEYCODE_SPACE) return false
         consumedKeyDown = false
@@ -74,15 +84,22 @@ class LanguageSwitchShortcut(private val latinIME: LatinIME) {
     fun onWindowShown() {
         if (languageShownSinceCreated) return
         languageShownSinceCreated = true
-        if (!Settings.getInstance().readShowToolbarOnly() || SubtypeSettings.getEnabledSubtypes(true).size < 2) return
-        KeyboardSwitcher.getInstance().showLanguageToast(RichInputMethodManager.getInstance().currentSubtype.rawSubtype.displayName())
+        if (!Settings.getInstance().readShowToolbarOnly() || !hasSeveralLanguages()) return
+        KeyboardSwitcher.getInstance().showLanguageToast(currentSubtype().displayName())
     }
 
-    /** The system destroys this keyboard when it switches to another one. */
+    /**
+     * The system destroys this keyboard when it switches to another one. Only the selected language is stored, the
+     * keyboard is loaded with it when it is selected again.
+     */
     fun onDestroy() {
-        resumeSubtype?.let { latinIME.switchToSubtype(it) }
+        resumeSubtype?.let { RichInputMethodManager.getInstance().onSubtypeChanged(it) }
         resumeSubtype = null
     }
+
+    private fun hasSeveralLanguages() = SubtypeSettings.getEnabledSubtypes(true).size > 1
+
+    private fun currentSubtype() = RichInputMethodManager.getInstance().currentSubtype.rawSubtype
 
     /** A real keyboard has at least one subtype that is not auxiliary, which skips e.g. voice input. */
     private fun findOtherKeyboard(): InputMethodInfo? =

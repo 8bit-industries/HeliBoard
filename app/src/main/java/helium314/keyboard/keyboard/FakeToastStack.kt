@@ -50,7 +50,10 @@ class FakeToastStack(private val inputView: View, private val stack: ViewGroup, 
      * starts again, so switching quickly shows one pill changing its text.
      */
     fun showLanguage(text: CharSequence, durationMillis: Long) {
-        val pill = languagePill?.also { it.text = text }
+        val pill = languagePill?.also {
+            it.text = text
+            position() // the stack may now be higher
+        }
             ?: createToast(text).also {
                 add(it)
                 languagePill = it

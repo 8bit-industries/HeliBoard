@@ -16,6 +16,7 @@ import helium314.keyboard.ShadowInputMethodService.Companion.selectionEnd
 import helium314.keyboard.ShadowInputMethodService.Companion.selectionStart
 import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.event.Event
+import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.MainKeyboardView
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
@@ -183,6 +184,37 @@ class InputLogicTest {
 
     // The system may drop the switch request without telling the keyboard. Then this keyboard stays, and its
     // language must not have changed.
+    @Test fun aHandOverThatDoesNotHappenIsForgottenOnTouchInput() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(dutch)
+        hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL)
+        hardwareKeyUp(KeyEvent.KEYCODE_SPACE)
+        latinIME.mKeyboardActionListener.onPressKey('a'.code, 0, 1, HapticEvent.KEY_PRESS)
+        latinIME.onDestroy()
+        assertEquals(dutch, currentSubtype())
+    }
+
+    @Test fun withALanguageThatIsNotEnabledCtrlSpaceStartsTheWalk() {
+        val (english, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(SubtypeSettings.getResourceSubtypesForLocale("de".constructLocale()).first())
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL or SHIFT))
+        assertEquals(dutch, currentSubtype())
+        latinIME.switchToSubtype(SubtypeSettings.getResourceSubtypesForLocale("de".constructLocale()).first())
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(english, currentSubtype())
+        assertEquals(null, ShadowInputMethodService.switchedToInputMethod)
+    }
+
+    // e.g. the release went to another window
+    @Test fun aLostReleaseOfCtrlSpaceDoesNotSwallowALaterSpaceRelease() {
+        enableEnglishAndDutch()
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(false, latinIME.onKeyDown(KeyEvent.KEYCODE_SPACE, mockHardwareKeyWithoutCharacter(KeyEvent.KEYCODE_SPACE, 0)))
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+    }
+
     @Test fun aHandOverThatDoesNotHappenDoesNotChangeTheLanguage() {
         val (_, dutch) = enableEnglishAndDutch()
         enableOtherInputMethods(keyboard("com.other.keyboard"))

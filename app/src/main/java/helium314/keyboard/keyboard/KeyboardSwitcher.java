@@ -63,6 +63,7 @@ import helium314.keyboard.latin.utils.ToolbarMode;
 public final class KeyboardSwitcher {
     private static final String TAG = KeyboardSwitcher.class.getSimpleName();
     private static final int BRIEF_TOAST_MILLIS = 2000;
+    private static final int LONG_TOAST_MILLIS = 3500;
 
     private InputView mCurrentInputView;
     private KeyboardWrapperView mKeyboardViewWrapper;
@@ -390,7 +391,7 @@ public final class KeyboardSwitcher {
             toast.setGravity(Gravity.CENTER, 0, 0);
             toast.show();
         } else {
-            final int toastLength = briefToast ? BRIEF_TOAST_MILLIS : 3500;
+            final int toastLength = briefToast ? BRIEF_TOAST_MILLIS : LONG_TOAST_MILLIS;
             if (mFakeToasts != null) mFakeToasts.show(text, toastLength);
         }
     }
