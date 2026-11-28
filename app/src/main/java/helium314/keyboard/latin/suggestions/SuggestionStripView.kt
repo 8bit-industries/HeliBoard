@@ -21,6 +21,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.View.OnLongClickListener
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.widget.ImageButton
@@ -30,6 +31,7 @@ import android.widget.TextView
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import helium314.keyboard.event.HapticEvent
+import helium314.keyboard.keyboard.KeyboardActionListener.SwipeAction
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.internal.KeyboardIconsSet
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
@@ -81,6 +83,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         fun removeSuggestion(word: String?)
         fun removeExternalSuggestions()
         fun onSwipeDownOnToolbar()
+        /** A horizontal swipe on the strip, acting like a horizontal swipe on the space bar. */
+        fun onHorizontalSpaceSwipe(steps: Int): Boolean
+        fun onEndSpaceSwipe()
     }
 
     private val moreSuggestionsContainer: View
@@ -203,6 +208,39 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         gestureDetector = GestureDetector(context, slidingListener)
     }
 
+    // In toolbar-only mode there is no space bar, so a horizontal swipe on the strip does what the horizontal space bar
+    // swipe does. Taps and the vertical swipes stay below the touch slop or the 2:1 ratio and are not affected.
+    private val horizontalSwipe = HorizontalSwipeRecognizer(
+        ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
+        resources.getDimensionPixelSize(R.dimen.config_key_swipe_step).toFloat(),
+        object : HorizontalSwipeRecognizer.Target {
+            override fun canStartSwipe() = Settings.getInstance().readShowToolbarOnly()
+                    && actsWithoutKeyboard(Settings.getValues().mSpaceSwipeHorizontal)
+                    && !toolbarContainer.isVisible // the expanded toolbar scrolls horizontally
+                    && !isExternalSuggestionVisible // clipboard and inline autofill suggestions may scroll horizontally
+                    && !isShowingMoreSuggestionPanel
+            override fun isOneShotSwipe() = Settings.getValues().mSpaceSwipeHorizontal.isOneShot
+            override fun onSwipeSteps(steps: Int) = listener.onHorizontalSpaceSwipe(steps)
+            override fun onSwipeEnd() = listener.onEndSpaceSwipe()
+        }
+    )
+
+    // Toggling the number pad or the d-pad changes the keyboard, which is hidden in toolbar-only mode, so the strip only
+    // takes over the touch for actions that do something without it.
+    private fun actsWithoutKeyboard(action: SwipeAction) =
+        action == SwipeAction.MOVE_CURSOR || action == SwipeAction.SWITCH_LANGUAGE
+
+    /** @return whether the touch is a horizontal swipe handled by the strip */
+    private fun trackHorizontalSwipe(motionEvent: MotionEvent): Boolean = when (motionEvent.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+            horizontalSwipe.onDown(motionEvent.x, motionEvent.y)
+            false
+        }
+        MotionEvent.ACTION_MOVE -> horizontalSwipe.onMove(motionEvent.x, motionEvent.y)
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> horizontalSwipe.onUp()
+        else -> horizontalSwipe.isSwiping
+    }
+
     // public stuff
 
     val isShowingMoreSuggestionPanel get() = moreSuggestionsView.isShowingInParent
@@ -319,11 +357,13 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
     override fun onInterceptTouchEvent(motionEvent: MotionEvent): Boolean {
         // Detecting sliding up finger to show MoreSuggestionsView.
-        return moreSuggestionsView.shouldInterceptTouchEvent(motionEvent)
+        if (moreSuggestionsView.shouldInterceptTouchEvent(motionEvent)) return true
+        return trackHorizontalSwipe(motionEvent)
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(motionEvent: MotionEvent): Boolean {
+        if (trackHorizontalSwipe(motionEvent)) return true
         moreSuggestionsView.touchEvent(motionEvent)
         return true
     }
