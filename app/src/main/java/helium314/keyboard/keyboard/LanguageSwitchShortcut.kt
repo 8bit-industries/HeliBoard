@@ -40,9 +40,11 @@ class LanguageSwitchShortcut(private val latinIME: LatinIME) {
     fun onKeyDown(event: KeyEvent): Boolean {
         onOtherInput()
         if (event.keyCode != KeyEvent.KEYCODE_SPACE) return false
+        // a held key stays consumed even when Ctrl was released meanwhile
+        if (event.repeatCount > 0) return consumedKeyDown
         // a release of an earlier Ctrl+Space that went elsewhere must not swallow the release of this key
         consumedKeyDown = isShortcut(event)
-        if (!consumedKeyDown || event.repeatCount > 0) return consumedKeyDown
+        if (!consumedKeyDown) return false
         val subtypes = SubtypeSettings.getEnabledSubtypes(true)
         val current = subtypes.indexOf(currentSubtype())
         val backward = event.isShiftPressed
@@ -101,9 +103,13 @@ class LanguageSwitchShortcut(private val latinIME: LatinIME) {
 
     private fun currentSubtype() = RichInputMethodManager.getInstance().currentSubtype.rawSubtype
 
-    /** A real keyboard has at least one subtype that is not auxiliary, which skips e.g. voice input. */
+    /**
+     * A real keyboard has at least one subtype that is not auxiliary, which skips e.g. voice input. One without
+     * subtypes has an implicit one, as Android counts it, so it is a keyboard too.
+     */
     private fun findOtherKeyboard(): InputMethodInfo? =
         RichInputMethodManager.getInstance().inputMethodManager.enabledInputMethodList.firstOrNull { imi ->
-            imi.packageName != latinIME.packageName && (0 until imi.subtypeCount).any { !imi.getSubtypeAt(it).isAuxiliary }
+            imi.packageName != latinIME.packageName
+                && (imi.subtypeCount == 0 || (0 until imi.subtypeCount).any { !imi.getSubtypeAt(it).isAuxiliary })
         }
 }
