@@ -4,6 +4,7 @@ package helium314.keyboard.latin
 import android.os.Handler
 import android.os.Message
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.inputmethod.*
 import androidx.core.content.edit
 import helium314.keyboard.ShadowInputMethodManager2
@@ -89,6 +90,22 @@ class InputLogicTest {
         assertEquals("c", composingText)
         latinIME.mHandler.onFinishInput()
         assertEquals("", composingText)
+    }
+
+    // Shift and the locks only choose the character: the letter must join the composing word, and an emoji entered
+    // next must go after it, not in front of it
+    @Test fun hardwareLetterWithShiftOrLockJoinsComposingWord() {
+        val shift = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        listOf(shift to "X", KeyEvent.META_NUM_LOCK_ON to "x").forEach { (metaState, letter) ->
+            setText("hello ")
+            chainInput("world")
+            assertEquals(true, hardwareKeyPress(KeyEvent.KEYCODE_X, metaState))
+            handleMessages()
+            assertEquals("hello world$letter", text, "meta state $metaState")
+            assertEquals("world$letter", composingText, "meta state $metaState")
+            input(0x1F600)
+            assertEquals("hello world$letter😀", text, "meta state $metaState")
+        }
     }
 
     @Test fun delete() {
@@ -733,6 +750,12 @@ class InputLogicTest {
         latinIME.prefs().edit { clear() }
 
         setText("") // (re)sets selection and composing word
+    }
+
+    /** Presses a key on a hardware keyboard with hardware keyboard support on; does not handle the posted messages. */
+    private fun hardwareKeyPress(keyCode: Int, metaState: Int = 0): Boolean {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        return latinIME.onKeyDown(keyCode, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState))
     }
 
     private fun chainInput(text: String) = text.forEach { input(it.code) }
