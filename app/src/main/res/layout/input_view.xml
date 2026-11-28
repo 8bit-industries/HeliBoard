@@ -10,9 +10,14 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
     <include
-        android:id="@+id/fakeToast"
-        layout="@layout/fake_toast" />
-    <include
         android:id="@+id/main_keyboard_frame"
         layout="@layout/main_keyboard_frame" />
+    <!-- Messages shown by KeyboardSwitcher.showToast, see FakeToastStack. Moved up with a translation only,
+         so it does not change the size of an input view that fills the window. -->
+    <LinearLayout
+        android:id="@+id/fake_toast_stack"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:orientation="vertical" />
 </helium314.keyboard.latin.InputView>

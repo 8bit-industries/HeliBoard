@@ -32,7 +32,11 @@ import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.prefs
 import kotlin.math.abs
 
-class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inputLogic: InputLogic) : KeyboardActionListener {
+class KeyboardActionListenerImpl(
+    private val latinIME: LatinIME,
+    private val inputLogic: InputLogic,
+    private val languageSwitchShortcut: LanguageSwitchShortcut,
+) : KeyboardActionListener {
 
     private val connection = inputLogic.mConnection
     private val emojiAltPhysicalKeyDetector by lazy { EmojiAltPhysicalKeyDetector(latinIME.resources) }
@@ -50,6 +54,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     private var subtypeSwitchCount = 0
 
     override fun onPressKey(primaryCode: Int, repeatCount: Int, pointerCount: Int, hapticEvent: HapticEvent) {
+        languageSwitchShortcut.onOtherInput()
         metaOnPressKey(primaryCode)
         keyboardSwitcher.onPressKey(primaryCode, pointerCount, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
         // we need to use LatinIME for handling of key-down audio and haptics
@@ -70,6 +75,8 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         emojiAltPhysicalKeyDetector.onKeyUp(keyEvent)
         if (!settings.current.mEnableHardwareKeyboard)
             return false
+        if (languageSwitchShortcut.onKeyUp(keyEvent))
+            return true
 
         val keyIdentifier = keyEvent.deviceId.toLong() shl 32 + keyEvent.keyCode
         return inputLogic.mCurrentlyPressedHardwareKeys.remove(keyIdentifier)
@@ -79,6 +86,8 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         emojiAltPhysicalKeyDetector.onKeyDown(keyEvent)
         if (!settings.current.mEnableHardwareKeyboard)
             return false
+        if (languageSwitchShortcut.onKeyDown(keyEvent))
+            return true
 
         val event: Event
         if (settings.current.mLocale.language == "ko") { // todo: this does not appear to be the right place
