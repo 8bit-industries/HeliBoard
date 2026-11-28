@@ -6,6 +6,7 @@ import android.view.inputmethod.InputMethodInfo
 import android.view.inputmethod.InputMethodSubtype
 import helium314.keyboard.latin.LatinIME
 import helium314.keyboard.latin.RichInputMethodManager
+import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.SubtypeSettings
 
 /**
@@ -13,7 +14,8 @@ import helium314.keyboard.latin.utils.SubtypeSettings
  *
  * Stepping off either end of the list hands over to another keyboard, so that the user is never trapped in this
  * one: the first other enabled input method that is a real keyboard. Without one, the walk wraps around.
- * With a single enabled language the key is left unhandled, so Android keeps its own behaviour.
+ * With a single enabled language, or with the setting [Settings.PREF_HARDWARE_LANGUAGE_SWITCH] off, the key is left
+ * unhandled, so Android keeps its own behaviour.
  */
 class LanguageSwitchShortcut(private val latinIME: LatinIME) {
     /** Set when the key down was consumed, so that its key up is consumed too, even when Ctrl was released first. */
@@ -29,6 +31,7 @@ class LanguageSwitchShortcut(private val latinIME: LatinIME) {
     fun onKeyDown(event: KeyEvent): Boolean {
         // any key reaching this keyboard means that a requested hand-over did not happen
         resumeSubtype = null
+        if (!Settings.getValues().mHardwareLanguageSwitch) return false
         if (event.keyCode != KeyEvent.KEYCODE_SPACE || !event.isCtrlPressed || event.isAltPressed || event.isMetaPressed)
             return false
         val subtypes = SubtypeSettings.getEnabledSubtypes(true)

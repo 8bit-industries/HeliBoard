@@ -196,6 +196,15 @@ class InputLogicTest {
         assertEquals(dutch, currentSubtype())
     }
 
+    @Test fun withTheShortcutSwitchedOffCtrlSpaceIsLeftToTheSystem() {
+        val (english, _) = enableEnglishAndDutch()
+        latinIME.prefs().edit { putBoolean(Settings.PREF_HARDWARE_LANGUAGE_SWITCH, false) }
+        assertEquals(false, latinIME.onKeyDown(KeyEvent.KEYCODE_SPACE, mockHardwareKeyWithoutCharacter(KeyEvent.KEYCODE_SPACE, CTRL)))
+        handleMessages()
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(english, currentSubtype())
+    }
+
     @Test fun holdingCtrlSpaceSwitchesOnlyOnce() {
         val (_, dutch) = enableEnglishAndDutch()
         assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
