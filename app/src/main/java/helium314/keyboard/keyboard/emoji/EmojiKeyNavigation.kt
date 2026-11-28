@@ -57,13 +57,13 @@ class EmojiKeyNavigation(private val grid: Grid) {
     private var selectWhenShown = false
     private val longPress = Runnable { onLongPress() }
 
-    /** Called when the view is shown. @param showSelection whether to show the selection right away */
     /** Called when the pager settled on a category, its pages are laid out then. */
     fun onCategoryShown() {
         if (selectWhenShown) selectFirstVisible()
         selectWhenShown = false
     }
 
+    /** Called when the view is shown. @param showSelection whether to show the selection right away */
     fun onViewStarted(showSelection: Boolean) {
         reset()
         if (showSelection) selectFirstVisible()

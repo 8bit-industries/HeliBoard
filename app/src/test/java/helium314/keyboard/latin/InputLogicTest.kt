@@ -102,27 +102,23 @@ class InputLogicTest {
     }
 
     @Test fun hardwareKeyRequestsOneSuggestionStripUpdate() {
-        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
-        val handled = latinIME.onKeyDown(KeyEvent.KEYCODE_C, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C))
-        assertEquals(true, handled)
+        assertEquals(true, hardwareKeyPress(KeyEvent.KEYCODE_C))
         assertEquals("c", composingText)
-        assertEquals(1, delayedMessages.count { it.what == 2 }) // MSG_UPDATE_SUGGESTION_STRIP
+        assertEquals(1, delayedMessages.count { it.what == LatinIME.UIHandler.MSG_UPDATE_SUGGESTION_STRIP })
         handleMessages()
     }
 
     @Test fun hardwareKeyDoesNotReachSoftwareKeyboardLayoutState() {
-        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
-        latinIME.onKeyDown(KeyEvent.KEYCODE_C, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C))
+        hardwareKeyPress(KeyEvent.KEYCODE_C)
         handleMessages()
         assertEquals("c", composingText)
         assertEquals(0, keyboardSwitcherEvents.size)
     }
 
     @Test fun hardwareKeyUpdatesShiftState() {
-        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
         setText("hello")
         shiftStateUpdates = 0
-        latinIME.onKeyDown(KeyEvent.KEYCODE_DEL, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+        hardwareKeyPress(KeyEvent.KEYCODE_DEL)
         assertEquals("hell", text)
         assertEquals(1, shiftStateUpdates) // delete requires an immediate shift state update
         handleMessages()
@@ -280,6 +276,24 @@ class InputLogicTest {
         assertEquals("", text)
     }
 
+    @Test fun releasingCtrlWhileHoldingSpaceKeepsThePressConsumed() {
+        val (_, dutch) = enableEnglishAndDutch()
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, repeatCount = 1))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+        assertEquals(dutch, currentSubtype())
+        assertEquals("", text)
+    }
+
+    // an input method without subtypes has one implicit subtype, Android counts it as a keyboard
+    @Test fun theHandOverTakesAKeyboardWithoutSubtypes() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(voiceInput("com.voice"), inputMethod("com.other.keyboard", auxiliary = null))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals("com.other.keyboard/.Ime", ShadowInputMethodService.switchedToInputMethod)
+    }
+
     @Test fun ctrlSpaceWithOneLanguageIsLeftToTheSystem() {
         latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
         val before = currentSubtype()
@@ -373,6 +387,18 @@ class InputLogicTest {
         assertEquals("", text)
     }
 
+    @Test fun theAltKChordIsTakenWithCapsLockOrNumLockOn() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        listOf(KeyEvent.META_CAPS_LOCK_ON, KeyEvent.META_NUM_LOCK_ON, KeyEvent.META_SCROLL_LOCK_ON).forEach { lock ->
+            assertEquals(false, hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT or lock))
+            assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT or lock), "press with $lock")
+            assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_K, lock), "release with $lock")
+            assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT, lock))
+        }
+        assertEquals(3, toggles.size)
+        assertEquals("", text)
+    }
+
     // e.g. the release went to another window
     @Test fun aLostReleaseOfTheChordDoesNotSwallowALaterRelease() {
         latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
@@ -422,7 +448,7 @@ class InputLogicTest {
         assertEquals(1, emojiGrid.selected)
         // and a plain letter types and asks for one suggestion bar update
         assertEquals(true, latinIME.onKeyDown(KeyEvent.KEYCODE_A, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0, 0)))
-        assertEquals(1, delayedMessages.count { it.what == 2 }) // MSG_UPDATE_SUGGESTION_STRIP
+        assertEquals(1, delayedMessages.count { it.what == LatinIME.UIHandler.MSG_UPDATE_SUGGESTION_STRIP })
         handleMessages()
         assertEquals("a", text)
 
@@ -434,8 +460,14 @@ class InputLogicTest {
 
         // with the view closed too
         assertEquals(true, latinIME.onKeyDown(KeyEvent.KEYCODE_B, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_B, 0, 0)))
-        assertEquals(1, delayedMessages.count { it.what == 2 }) // MSG_UPDATE_SUGGESTION_STRIP
+        assertEquals(1, delayedMessages.count { it.what == LatinIME.UIHandler.MSG_UPDATE_SUGGESTION_STRIP })
         handleMessages()
+        assertEquals("ab", text)
+
+        // the emoji hotkeys come before the "Hardware keyboard support" check, as on v4.2
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, false) }
+        pressEmojiChord()
+        assertEquals(2, toggles.size)
         assertEquals("ab", text)
     }
 
@@ -1165,11 +1197,16 @@ class InputLogicTest {
     private fun voiceInput(packageName: String) = inputMethod(packageName, auxiliary = true)
 
     // InputMethodInfo can't be built with subtypes through the public API
-    private fun inputMethod(packageName: String, auxiliary: Boolean): InputMethodInfo {
-        val subtype = InputMethodSubtype.InputMethodSubtypeBuilder().setSubtypeLocale("en").setIsAuxiliary(auxiliary).build()
+    /** With [auxiliary] null the input method has no subtypes. */
+    private fun inputMethod(packageName: String, auxiliary: Boolean?): InputMethodInfo {
         val info = Mockito.mock(InputMethodInfo::class.java)
         Mockito.`when`(info.packageName).thenReturn(packageName)
         Mockito.`when`(info.id).thenReturn("$packageName/.Ime")
+        if (auxiliary == null) {
+            Mockito.`when`(info.subtypeCount).thenReturn(0)
+            return info
+        }
+        val subtype = InputMethodSubtype.InputMethodSubtypeBuilder().setSubtypeLocale("en").setIsAuxiliary(auxiliary).build()
         Mockito.`when`(info.subtypeCount).thenReturn(1)
         Mockito.`when`(info.getSubtypeAt(0)).thenReturn(subtype)
         return info
@@ -1188,6 +1225,12 @@ class InputLogicTest {
         Mockito.`when`(event.isAltPressed).thenReturn(metaState and KeyEvent.META_ALT_ON != 0)
         Mockito.`when`(event.unicodeChar).thenReturn(0)
         return event
+    }
+
+    /** Presses a key on a hardware keyboard with hardware keyboard support on; does not handle the posted messages. */
+    private fun hardwareKeyPress(keyCode: Int): Boolean {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        return latinIME.onKeyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
     }
 
     private fun functionalKeyPress(keyCode: Int) {
