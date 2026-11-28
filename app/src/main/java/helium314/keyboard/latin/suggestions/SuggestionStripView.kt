@@ -10,8 +10,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.SharedPreferences.OnSharedPreferenceChangeListener
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.TypedValue
@@ -31,10 +33,23 @@ import android.widget.TextView
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import helium314.keyboard.event.HapticEvent
+import helium314.keyboard.keyboard.Key
 import helium314.keyboard.keyboard.KeyboardActionListener.SwipeAction
 import helium314.keyboard.keyboard.KeyboardSwitcher
+import helium314.keyboard.keyboard.PopupKeysKeyboard
+import helium314.keyboard.keyboard.PopupKeysKeyboardView
+import helium314.keyboard.keyboard.PopupKeysPanel
+import helium314.keyboard.keyboard.emoji.EmojiGrid.Cell
+import helium314.keyboard.keyboard.emoji.EmojiKeyNavigation
+import helium314.keyboard.keyboard.emoji.EmojiSelectionDrawable
+import helium314.keyboard.keyboard.internal.KeyboardBuilder
 import helium314.keyboard.keyboard.internal.KeyboardIconsSet
+import helium314.keyboard.keyboard.internal.KeyboardParams
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
+import helium314.keyboard.keyboard.internal.keyboard_parser.getCode
+import helium314.keyboard.keyboard.internal.keyboard_parser.getEmojiKeyDimensions
+import helium314.keyboard.keyboard.internal.keyboard_parser.getEmojiPopupSpec
+import helium314.keyboard.keyboard.internal.keyboard_parser.loadEmojiDefaultVersionsAndPopupSpecs
 import helium314.keyboard.latin.AudioAndHapticFeedbackManager
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.R
@@ -44,6 +59,7 @@ import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Colors
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.define.DebugFlags
+import helium314.keyboard.latin.inputlogic.InputLogic
 import helium314.keyboard.latin.settings.DebugSettings
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
@@ -239,6 +255,136 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         MotionEvent.ACTION_MOVE -> horizontalSwipe.onMove(motionEvent.x, motionEvent.y)
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> horizontalSwipe.onUp()
         else -> horizontalSwipe.isSwiping
+    }
+
+    /** Hardware keys for the inline emoji search results, see [EmojiKeyNavigation]. */
+    val keyNavigation = EmojiKeyNavigation(InlineEmojiResults(), EmojiKeyNavigation.Surface.SUGGESTION_STRIP)
+
+    /**
+     * The emoji of the inline emoji search results for [EmojiKeyNavigation]: the word views in the strip that show
+     * an emoji, in the order of their position on screen. Their variants show in the emoji view's pop-over.
+     */
+    private inner class InlineEmojiResults : EmojiKeyNavigation.Grid {
+        private var selectedView: TextView? = null
+        private var backgroundOfSelectedView: Drawable? = null
+        private val selection = EmojiSelectionDrawable(resources)
+        private var variantKeys: List<Key> = emptyList()
+        // the variants of an emoji, in the pop-over the emoji view uses for them, see EmojiPageKeyboardView
+        private val variantsContainer by lazy { LayoutInflater.from(context).inflate(R.layout.popup_keys_keyboard, null) }
+        private val variantsView: PopupKeysKeyboardView by lazy {
+            variantsContainer.findViewById(R.id.popup_keys_keyboard_view)
+        }
+        // shown above the strip, where the more suggestions panel is shown
+        private val variantsController = object : PopupKeysPanel.Controller {
+            override fun onShowPopupKeysPanel(panel: PopupKeysPanel) =
+                moreSuggestionsView.mainKeyboardView.onShowPopupKeysPanel(panel)
+            override fun onDismissPopupKeysPanel() = moreSuggestionsView.mainKeyboardView.onDismissPopupKeysPanel()
+            override fun onCancelPopupKeysPanel() = variantsView.dismissPopupKeysPanel()
+        }
+
+        private fun emojiViews(): List<TextView> = (0..<suggestionsStrip.childCount)
+            .mapNotNull { suggestionsStrip.getChildAt(it) as? TextView }
+            .filter { wordViews.contains(it) && wordInfo(it)?.isEmoji == true }
+            .sortedBy { it.left }
+
+        // tag for word views is set in SuggestionStripLayoutHelper
+        private fun wordInfo(view: TextView): SuggestedWordInfo? {
+            val index = view.tag as? Int ?: return null
+            return if (index < suggestedWords.size()) suggestedWords.getInfo(index) else null
+        }
+
+        override fun isShown() = this@SuggestionStripView.isShown && suggestionsStrip.isShown
+            && InputLogic.isInlineEmojiSearchAction() && emojiViews().isNotEmpty()
+
+        override fun cells() = emojiViews().map { Cell(it.left, 0) }
+
+        // the best match, the strip shows it in the center
+        override fun firstVisibleCell() = emojiViews().withIndex().minBy { it.value.tag as Int }.index
+
+        override fun select(cell: Int) {
+            selectedView?.background = backgroundOfSelectedView
+            selectedView = emojiViews().getOrNull(cell)
+            backgroundOfSelectedView = selectedView?.background
+            selectedView?.background = LayerDrawable(listOfNotNull(backgroundOfSelectedView, selection).toTypedArray())
+        }
+
+        // as a tap does
+        override fun enter(cell: Int) {
+            val info = emojiViews().getOrNull(cell)?.let { wordInfo(it) } ?: return
+            listener.pickSuggestionManually(info)
+        }
+
+        override fun openVariants(cell: Int): Int {
+            val view = emojiViews().getOrNull(cell) ?: return -1
+            val info = wordInfo(view) ?: return -1
+            val emoji = info.word
+            val parentKeyboard = moreSuggestionsView.mainKeyboardView.keyboard ?: return -1
+            loadEmojiDefaultVersionsAndPopupSpecs(context)
+            val popupSpec = getEmojiPopupSpec(emoji) ?: return -1
+            // the emoji as a key of the emoji view, its popup keys are the variants
+            val emojiBounds = Rect(0, 0, view.width, view.height)
+            offsetDescendantRectToMyCoords(view, emojiBounds)
+            val params = KeyboardBuilder(context, KeyboardParams()).load(parentKeyboard.mId).mParams
+            val (keyWidth, keyHeight) = getEmojiKeyDimensions(params, context)
+            val keyParams = Key.KeyParams(emoji, emoji.getCode(), null, popupSpec, Key.LABEL_FLAGS_FONT_NORMAL, params)
+            keyParams.mAbsoluteWidth = keyWidth
+            keyParams.mAbsoluteHeight = keyHeight
+            keyParams.xPos = emojiBounds.centerX() - keyWidth / 2
+            val key = keyParams.createKey()
+            val variantsKeyboard = PopupKeysKeyboard.Builder(context, key, parentKeyboard, false, 0, 0,
+                variantsView.newLabelPaint(key)).build()
+            variantsView.setKeyboard(variantsKeyboard)
+            variantsContainer.measure(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            variantsView.showPopupKeysPanel(this@SuggestionStripView, variantsController, emojiBounds.centerX(), 0) {
+                pickVariant(it, info)
+            }
+            variantKeys = variantsKeyboard.sortedKeys.filterNot { it.isSpacer }
+            if (variantKeys.isEmpty()) {
+                closeVariants()
+                return -1
+            }
+            // the variant closest to the emoji, as in the emoji view
+            val closest = variantsView.getKeyClosestTo(variantsView.translateX(emojiBounds.centerX()),
+                variantsView.translateY(emojiBounds.centerY()))
+            val variant = variantKeys.indexOf(closest).coerceAtLeast(0)
+            variantsView.pressKey(variantKeys[variant], VARIANTS_POINTER_ID)
+            return variant
+        }
+
+        // as a tap on the suggestion of the emoji does
+        private fun pickVariant(variantKey: Key, emojiInfo: SuggestedWordInfo) {
+            val variant = variantKey.outputText ?: variantKey.label ?: return
+            closeVariants()
+            listener.pickSuggestionManually(SuggestedWordInfo(variant, emojiInfo.mPrevWordsContext, emojiInfo.mScore,
+                emojiInfo.mKindAndFlags, emojiInfo.mSourceDict, SuggestedWordInfo.NOT_AN_INDEX,
+                SuggestedWordInfo.NOT_A_CONFIDENCE))
+        }
+
+        override fun variantCells() = variantKeys.map { Cell(it.x, it.y) }
+
+        override fun selectVariant(variant: Int) {
+            variantsView.moveToKey(variantKeys[variant], VARIANTS_POINTER_ID)
+        }
+
+        // as a tap does, the pop-over enters the variant through pickVariant
+        override fun enterVariant(variant: Int) {
+            variantsView.releaseOnKey(variantKeys[variant], VARIANTS_POINTER_ID)
+            closeVariants()
+        }
+
+        override fun closeVariants() {
+            variantsView.dismissPopupKeysPanel()
+            variantKeys = emptyList()
+        }
+
+        override fun isShowingVariants() = variantKeys.isNotEmpty() && variantsView.isShowingInParent
+
+        override fun longPressTimeout() = Settings.getValues().mKeyLongpressTimeout.toLong()
+
+        override fun postDelayed(action: Runnable, delayMillis: Long) =
+            this@SuggestionStripView.postDelayed(action, delayMillis)
+
+        override fun removeCallbacks(action: Runnable) = this@SuggestionStripView.removeCallbacks(action)
     }
 
     // public stuff
@@ -521,6 +667,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     private fun clear() {
+        keyNavigation.reset() // the selection is on the views that are removed
         suggestionsStrip.removeAllViews()
         if (DEBUG_SUGGESTIONS) removeAllDebugInfoViews()
         if (!toolbarContainer.isVisible)
@@ -592,6 +739,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         @JvmField
         var DEBUG_SUGGESTIONS = false
         private const val DEBUG_INFO_TEXT_SIZE_IN_DIP = 6.5f
+        // the pointer that drives the emoji variants from a hardware keyboard, no finger has this id
+        private const val VARIANTS_POINTER_ID = -1
         private val TAG = SuggestionStripView::class.java.simpleName
     }
 }

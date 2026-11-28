@@ -17,6 +17,10 @@ import helium314.keyboard.ShadowInputMethodService.Companion.selectionStart
 import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.event.Event
 import helium314.keyboard.event.HapticEvent
+import helium314.keyboard.keyboard.Keyboard
+import helium314.keyboard.keyboard.KeyboardElement
+import helium314.keyboard.keyboard.KeyboardId
+import helium314.keyboard.keyboard.KeyboardLayoutSet
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.MainKeyboardView
 import helium314.keyboard.keyboard.emoji.EmojiKeyNavigation
@@ -30,6 +34,7 @@ import helium314.keyboard.latin.common.StringUtils
 import helium314.keyboard.latin.inputlogic.InputLogic
 import helium314.keyboard.latin.inputlogic.SpaceState
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.utils.RecapitalizeMode
 import helium314.keyboard.latin.utils.ScriptUtils
 import helium314.keyboard.latin.utils.SubtypeSettings
@@ -444,12 +449,84 @@ class InputLogicTest {
         assertEquals(emptyList(), toggles)
     }
 
+    // ------- inline emoji search results and hardware keys ---------
+
+    @Test fun withInlineEmojiResultsDownSelectsLeftAndRightMoveAndEnterEntersAllTakenOnPressAndRelease() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hi :shrug")
+        stripEmoji.shown = true
+        assertTakenOnPressAndRelease(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_ENTER)
+        assertEquals(listOf(1), stripEmoji.entered)
+        assertEquals("hi :shrug", text)
+    }
+
+    @Test fun enterReplacesTheInlineEmojiSearchWithTheSelectedEmojiAsATapDoes() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hi :shrug")
+        startInlineEmojiSearch(listOf("🤷", "🙆", "🙅"))
+        assertTakenOnPressAndRelease(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_ENTER)
+        assertEquals("hi 🙆", text)
+    }
+
+    @Test fun aHeldEnterOpensTheVariantsAndEnterReplacesTheSearchWithOne() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hi :shrug")
+        startInlineEmojiSearch(listOf("🤷", "🙆", "🙅"), variants = mapOf(1 to listOf("🙆🏻", "🙆🏼", "🙆🏽", "🙆🏾", "🙆🏿")))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_DPAD_RIGHT))
+        // held: the key repeats until the variants open
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_ENTER))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_ENTER, repeatCount = 1))
+        stripEmoji.passLongPressTimeout()
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_ENTER, repeatCount = 2))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_ENTER))
+        assertEquals(true, stripEmoji.variantsShowing)
+        assertEquals("hi :shrug", text)
+
+        assertTakenOnPressAndRelease(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_ENTER)
+        assertEquals("hi 🙆🏽", text)
+    }
+
+    @Test fun withInlineEmojiResultsButNoSelectionArrowsAndEnterActOnTheTextAsBefore() {
+        val keys = listOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_ESCAPE)
+        fun typeKeys(): List<Any> {
+            setText("hi :shrug")
+            val handled = keys.map { hardwareKeyDown(it) to hardwareKeyUp(it) }
+            return listOf(handled, text, cursor)
+        }
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        ShadowInputMethodService.currentImeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION // enter inserts a new line
+        stripKeyNavigation = null // as before this feature
+        val before = typeKeys()
+        stripKeyNavigation = EmojiKeyNavigation(stripEmoji, EmojiKeyNavigation.Surface.SUGGESTION_STRIP)
+        stripEmoji.shown = true
+        assertEquals(before, typeKeys())
+        assertEquals(-1, stripEmoji.selected)
+        assertEquals(emptyList(), stripEmoji.entered)
+    }
+
+    @Test fun withoutHardwareKeyboardSupportTheInlineEmojiResultsTakeNothing() {
+        setText("hi :shrug")
+        stripEmoji.shown = true
+        listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_ESCAPE).forEach {
+            assertEquals(false, hardwareKeyDown(it), "press of ${KeyEvent.keyCodeToString(it)}")
+            assertEquals(false, hardwareKeyUp(it), "release of ${KeyEvent.keyCodeToString(it)}")
+        }
+        assertEquals(-1, stripEmoji.selected)
+        assertEquals(emptyList(), stripEmoji.entered)
+    }
+
     /**
-     * Three subjects add checks to the same hardware key handling: the language switch, the emoji view and the
-     * suggestion updates. The order of the checks decides which one gets a key, and a merge does not report it.
+     * Four subjects add checks to the same hardware key handling: the language switch, the emoji view, the inline
+     * emoji search results and the suggestion updates. The order of the checks decides which one gets a key, and a
+     * merge does not report it.
      */
     @Test fun hardwareKeyHandlingOrder() {
-        val (_, dutch) = enableEnglishAndDutch()
+        val (english, dutch) = enableEnglishAndDutch()
         emojiGrid.shown = true
 
         // with the emoji view open, Ctrl+Space still switches the language, and arrows still move the selection
@@ -479,11 +556,34 @@ class InputLogicTest {
         handleMessages()
         assertEquals("ab", text)
 
+        // with inline emoji search results showing, Ctrl+Space still switches the language
+        stripEmoji.shown = true
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(english, currentSubtype())
+        // the emoji view comes first, while it is open it takes the arrows
+        emojiGrid.shown = true
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(-1, stripEmoji.selected)
+        emojiGrid.shown = false
+        // then Down selects the first result
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(0, stripEmoji.selected)
+        // and a plain letter drops the selection, types and asks for one suggestion bar update
+        assertEquals(true, latinIME.onKeyDown(KeyEvent.KEYCODE_C, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C, 0, 0)))
+        assertEquals(1, delayedMessages.count { it.what == LatinIME.UIHandler.MSG_UPDATE_SUGGESTION_STRIP })
+        handleMessages()
+        assertEquals(-1, stripEmoji.selected)
+        assertEquals("abc", text)
+        stripEmoji.shown = false
+
         // the emoji hotkeys come before the "Hardware keyboard support" check, as on v4.2
         latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, false) }
         pressEmojiChord()
         assertEquals(2, toggles.size)
-        assertEquals("ab", text)
+        assertEquals("abc", text)
     }
 
     @Test fun delete() {
@@ -1129,6 +1229,10 @@ class InputLogicTest {
         emojiGrid = FakeEmojiGrid()
         emojiGrid.shown = false
         emojiKeyNavigation = EmojiKeyNavigation(emojiGrid)
+        stripEmoji = FakeEmojiGrid.strip(3)
+        stripEmoji.shown = false
+        stripKeyNavigation = EmojiKeyNavigation(stripEmoji, EmojiKeyNavigation.Surface.SUGGESTION_STRIP)
+        shownKeyboard = null
 
         // reset settings
         latinIME.prefs().edit { clear() }
@@ -1175,6 +1279,27 @@ class InputLogicTest {
         return latinIME.onKeyDown(keyCode, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState))
     }
 
+    /**
+     * The text before the cursor is an inline emoji search: the keyboard shows the search's action key, and the
+     * suggestion strip shows the [results]. Entering one of them picks it as a tap on the strip does.
+     */
+    private fun startInlineEmojiSearch(results: List<String>, variants: Map<Int, List<String>> = emptyMap()) {
+        val emojiDictionary = InputLogic::class.java.getDeclaredField("mEmojiDictionaryFacilitator").apply { isAccessible = true }
+        emojiDictionary.set(inputLogic, Mockito.mock(SingleDictionaryFacilitator::class.java))
+        val id = Mockito.mock(KeyboardId::class.java)
+        Mockito.`when`(id.internalAction).thenReturn(KeyboardLayoutSet.InternalAction(KeyCode.INLINE_EMOJI_SEARCH_DONE, ""))
+        Mockito.`when`(id.element).thenReturn(KeyboardElement.ALPHABET)
+        val keyboard = Mockito.mock(Keyboard::class.java)
+        Keyboard::class.java.getField("mId").apply { isAccessible = true }.set(keyboard, id)
+        shownKeyboard = keyboard
+        fun pick(emoji: String) = latinIME.pickSuggestionManually(SuggestedWordInfo(emoji, "", SuggestedWordInfo.MAX_SCORE,
+            SuggestedWordInfo.KIND_CORRECTION, null, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
+        stripEmoji = FakeEmojiGrid.strip(results.size, withVariants = variants.keys)
+        stripEmoji.onEnter = { pick(results[it]) }
+        stripEmoji.onEnterVariant = { pick(variants.getValue(stripEmoji.selected)[it]) }
+        stripKeyNavigation = EmojiKeyNavigation(stripEmoji, EmojiKeyNavigation.Surface.SUGGESTION_STRIP)
+    }
+
     /** Left Alt + K as the Clicks Power Keyboard sends it: both down with Alt's meta state, released with none. */
     private fun pressEmojiChord() {
         assertEquals(false, hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT))
@@ -1193,6 +1318,12 @@ class InputLogicTest {
         val handled = latinIME.onKeyUp(keyCode, KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, metaState))
         handleMessages()
         return handled
+    }
+
+    /** Presses and releases each key, and checks that the input method takes both. */
+    private fun assertTakenOnPressAndRelease(vararg keyCodes: Int) = keyCodes.forEach {
+        assertEquals(true, hardwareKeyDown(it), "press of ${KeyEvent.keyCodeToString(it)}")
+        assertEquals(true, hardwareKeyUp(it), "release of ${KeyEvent.keyCodeToString(it)}")
     }
 
     /** Hardware keyboard support on, English (US) and Dutch enabled, in this order, and English selected. */
@@ -1421,6 +1552,9 @@ private var shiftStateUpdates = 0 // immediate shift state updates of the softwa
 private val toggles = mutableListOf<KeyboardSwitcher.KeyboardSwitchState>() // KeyboardSwitcher.onToggleKeyboard
 private var emojiGrid = FakeEmojiGrid() // the emoji view, toggling emoji shows or hides it
 private var emojiKeyNavigation: EmojiKeyNavigation? = null
+private var stripEmoji = FakeEmojiGrid.strip(3) // inline emoji search results in the suggestion strip, shown or not
+private var stripKeyNavigation: EmojiKeyNavigation? = null
+private var shownKeyboard: Keyboard? = null // KeyboardSwitcher.getKeyboard, null as without a keyboard view
 
 // Shadows are handled by Robolectric. @Implementation overrides built-in functionality.
 // This is used for avoiding crashes (LocaleManagerCompat, InputMethodManager, KeyboardSwitcher)
@@ -1457,6 +1591,14 @@ class ShadowKeyboardSwitcher {
     fun getCurrentKeyboardScript() = currentScript
     @Implementation
     fun getEmojiKeyNavigation() = emojiKeyNavigation
+    @Implementation
+    fun getSuggestionStripKeyNavigation() = stripKeyNavigation
+    @Implementation
+    fun getKeyboard() = shownKeyboard
+    @Implementation
+    // only affects view, and the shown keyboard of a test stays as it is
+    fun loadKeyboard(editorInfo: EditorInfo, settingsValues: SettingsValues, currentAutoCapsState: Int,
+                     currentRecapitalizeState: RecapitalizeMode?, internalAction: KeyboardLayoutSet.InternalAction?) = Unit
     @Implementation
     fun onToggleKeyboard(toggleState: KeyboardSwitcher.KeyboardSwitchState) {
         toggles.add(toggleState)

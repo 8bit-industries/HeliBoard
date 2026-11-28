@@ -80,6 +80,8 @@ class KeyboardActionListenerImpl(
             return true
         if (keyboardSwitcher.emojiKeyNavigation?.onKeyUp(keyEvent) == true)
             return true
+        if (keyboardSwitcher.suggestionStripKeyNavigation?.onKeyUp(keyEvent) == true)
+            return true
 
         val keyIdentifier = keyEvent.deviceId.toLong() shl 32 + keyEvent.keyCode
         return inputLogic.mCurrentlyPressedHardwareKeys.remove(keyIdentifier)
@@ -96,6 +98,9 @@ class KeyboardActionListenerImpl(
             return true
         // the emoji view takes only a few keys, letters still reach the text field below
         if (keyboardSwitcher.emojiKeyNavigation?.onKeyDown(keyEvent) == true)
+            return true
+        // so do the inline emoji search results, and only once one is selected
+        if (keyboardSwitcher.suggestionStripKeyNavigation?.onKeyDown(keyEvent) == true)
             return true
 
         val event: Event
