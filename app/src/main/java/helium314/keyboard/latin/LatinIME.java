@@ -28,6 +28,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.inputmethod.CompletionInfo;
+import android.view.inputmethod.CursorAnchorInfo;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InlineSuggestion;
 import android.view.inputmethod.InlineSuggestionsRequest;
@@ -851,8 +852,19 @@ public class LatinIME extends InputMethodService implements
         onCurrentInputMethodSubtypeChanged(subtype);
     }
 
+    // requested in InputLogic.startInput, tells where the app's text field is
+    @Override
+    public void onUpdateCursorAnchorInfo(final CursorAnchorInfo cursorAnchorInfo) {
+        super.onUpdateCursorAnchorInfo(cursorAnchorInfo);
+        mKeyboardSwitcher.onCursorAnchorInfo(cursorAnchorInfo);
+    }
+
     private void onStartInputInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInput(editorInfo, restarting);
+        if (!restarting) {
+            // a new text field, the position of the previous one is invalid
+            mKeyboardSwitcher.onCursorAnchorInfo(null);
+        }
 
         RichInputMethodSubtype subtypeForApp = editorInfo == null
             ? null :
