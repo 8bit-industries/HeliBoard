@@ -7,8 +7,17 @@ For the features and documentation of the original keyboard, see HeliBoard's [fe
 
 ## Contributions
 
-- **Fork identity:** the app is called "8bit keyboard" and has its own app id (`ebi.industries.keyboard`), so it installs next to HeliBoard.
-- **Pipeline:** every change is scanned, versioned, tested and built; a merge to `beta` publishes a signed APK as a release.
+Coming fixes:
+
+- [Physical keyboard capabilities](https://github.com/8bit-industries/keyboard/issues/2)
+  - [Crash on Space or Enter with a modifier](https://github.com/8bit-industries/keyboard/issues/5)
+  - [Suggestions lag behind on a physical keyboard](https://github.com/8bit-industries/keyboard/issues/6)
+  - [Toolbar sits under the system's bottom bar in toolbar-only mode](https://github.com/8bit-industries/keyboard/issues/8)
+  - [Pop-ups: show above the keyboard and the text field, and stack](https://github.com/8bit-industries/keyboard/issues/9)
+  - [Switch language from a physical keyboard with Ctrl+Space](https://github.com/8bit-industries/keyboard/issues/10)
+  - [Swipe the suggestion bar to move the cursor in toolbar-only mode](https://github.com/8bit-industries/keyboard/issues/11)
+  - [Use the emoji view from a physical keyboard](https://github.com/8bit-industries/keyboard/issues/12)
+- [Dutch next-word suggestions](https://github.com/8bit-industries/keyboard/issues/14)
 
 ## License
 
