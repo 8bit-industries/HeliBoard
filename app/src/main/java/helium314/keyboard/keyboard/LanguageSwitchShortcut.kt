@@ -2,20 +2,33 @@
 package helium314.keyboard.keyboard
 
 import android.view.KeyEvent
+import android.view.inputmethod.InputMethodInfo
+import android.view.inputmethod.InputMethodSubtype
 import helium314.keyboard.latin.LatinIME
 import helium314.keyboard.latin.RichInputMethodManager
 import helium314.keyboard.latin.utils.SubtypeSettings
 
 /**
- * Ctrl+Space from a hardware keyboard walks forward through the enabled languages.
+ * Ctrl+Space from a hardware keyboard walks forward through the enabled languages, Shift+Ctrl+Space backward.
  *
+ * Stepping off either end of the list hands over to another keyboard, so that the user is never trapped in this
+ * one: the first other enabled input method that is a real keyboard. Without one, the walk wraps around.
  * With a single enabled language the key is left unhandled, so Android keeps its own behaviour.
  */
 class LanguageSwitchShortcut(private val latinIME: LatinIME) {
     /** Set when the key down was consumed, so that its key up is consumed too, even when Ctrl was released first. */
     private var consumedKeyDown = false
 
+    /**
+     * The language at the other end of the list, where the walk resumes when this keyboard is selected again.
+     * Set when a hand-over is requested and applied only once it happened, in [onDestroy]: the system may drop the
+     * request without telling, and then the language must stay as it is.
+     */
+    private var resumeSubtype: InputMethodSubtype? = null
+
     fun onKeyDown(event: KeyEvent): Boolean {
+        // any key reaching this keyboard means that a requested hand-over did not happen
+        resumeSubtype = null
         if (event.keyCode != KeyEvent.KEYCODE_SPACE || !event.isCtrlPressed || event.isAltPressed || event.isMetaPressed)
             return false
         val subtypes = SubtypeSettings.getEnabledSubtypes(true)
@@ -24,7 +37,16 @@ class LanguageSwitchShortcut(private val latinIME: LatinIME) {
         if (event.repeatCount > 0) return true
         val current = subtypes.indexOf(RichInputMethodManager.getInstance().currentSubtype.rawSubtype)
         val next = current + if (event.isShiftPressed) -1 else 1
-        latinIME.switchToSubtype(subtypes[next.mod(subtypes.size)])
+        val nextSubtype = subtypes[next.mod(subtypes.size)]
+        if (next !in subtypes.indices) {
+            val otherKeyboard = findOtherKeyboard()
+            if (otherKeyboard != null) {
+                resumeSubtype = nextSubtype
+                latinIME.switchInputMethod(otherKeyboard.id)
+                return true
+            }
+        }
+        latinIME.switchToSubtype(nextSubtype)
         return true
     }
 
@@ -33,4 +55,16 @@ class LanguageSwitchShortcut(private val latinIME: LatinIME) {
         consumedKeyDown = false
         return true
     }
+
+    /** The system destroys this keyboard when it switches to another one. */
+    fun onDestroy() {
+        resumeSubtype?.let { latinIME.switchToSubtype(it) }
+        resumeSubtype = null
+    }
+
+    /** A real keyboard has at least one subtype that is not auxiliary, which skips e.g. voice input. */
+    private fun findOtherKeyboard(): InputMethodInfo? =
+        RichInputMethodManager.getInstance().inputMethodManager.enabledInputMethodList.firstOrNull { imi ->
+            imi.packageName != latinIME.packageName && (0 until imi.subtypeCount).any { !imi.getSubtypeAt(it).isAuxiliary }
+        }
 }

@@ -38,6 +38,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
 import java.util.*
 import kotlin.math.min
@@ -140,6 +141,59 @@ class InputLogicTest {
         assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL or SHIFT))
         assertEquals(german, currentSubtype())
         assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL or SHIFT))
+    }
+
+    @Test fun atTheEndOfTheListCtrlSpaceHandsOverToAnotherKeyboard() {
+        val (english, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals("com.other.keyboard/.Ime", ShadowInputMethodService.switchedToInputMethod)
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+        // the system destroys this keyboard when the switch happens, the walk resumes at the other end
+        latinIME.onDestroy()
+        assertEquals(english, currentSubtype())
+    }
+
+    @Test fun atTheStartOfTheListShiftCtrlSpaceHandsOverToAnotherKeyboard() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL or SHIFT))
+        assertEquals("com.other.keyboard/.Ime", ShadowInputMethodService.switchedToInputMethod)
+        latinIME.onDestroy()
+        assertEquals(dutch, currentSubtype())
+    }
+
+    @Test fun theHandOverSkipsAVoiceInputMethod() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(voiceInput("com.voice"), keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals("com.other.keyboard/.Ime", ShadowInputMethodService.switchedToInputMethod)
+    }
+
+    @Test fun withoutAnotherKeyboardCtrlSpaceWrapsAround() {
+        val (english, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(voiceInput("com.voice"))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(english, currentSubtype())
+        assertEquals(null, ShadowInputMethodService.switchedToInputMethod)
+    }
+
+    // The system may drop the switch request without telling the keyboard. Then this keyboard stays, and its
+    // language must not have changed.
+    @Test fun aHandOverThatDoesNotHappenDoesNotChangeTheLanguage() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+        assertEquals(dutch, currentSubtype())
+        // still here and typing: the hand-over did not happen, leaving later in another way keeps the language
+        hardwareKeyDown(KeyEvent.KEYCODE_A)
+        latinIME.onDestroy()
+        assertEquals(dutch, currentSubtype())
     }
 
     @Test fun holdingCtrlSpaceSwitchesOnlyOnce() {
@@ -803,6 +857,7 @@ class InputLogicTest {
         // reset settings
         latinIME.prefs().edit { clear() }
         SubtypeSettings.reloadEnabledSubtypes(latinIME)
+        enableOtherInputMethods()
 
         setText("") // (re)sets selection and composing word
     }
@@ -860,6 +915,27 @@ class InputLogicTest {
         latinIME.switchToSubtype(english)
         assertEquals(listOf(english, dutch), SubtypeSettings.getEnabledSubtypes(true))
         return english to dutch
+    }
+
+    private fun enableOtherInputMethods(vararg inputMethods: InputMethodInfo) {
+        val imm = RichInputMethodManager.getInstance().inputMethodManager
+        Shadow.extract<ShadowInputMethodManager2>(imm).setEnabledInputMethodInfoList(listOf(*inputMethods))
+    }
+
+    private fun keyboard(packageName: String) = inputMethod(packageName, auxiliary = false)
+
+    /** Voice input methods have only auxiliary subtypes. */
+    private fun voiceInput(packageName: String) = inputMethod(packageName, auxiliary = true)
+
+    // InputMethodInfo can't be built with subtypes through the public API
+    private fun inputMethod(packageName: String, auxiliary: Boolean): InputMethodInfo {
+        val subtype = InputMethodSubtype.InputMethodSubtypeBuilder().setSubtypeLocale("en").setIsAuxiliary(auxiliary).build()
+        val info = Mockito.mock(InputMethodInfo::class.java)
+        Mockito.`when`(info.packageName).thenReturn(packageName)
+        Mockito.`when`(info.id).thenReturn("$packageName/.Ime")
+        Mockito.`when`(info.subtypeCount).thenReturn(1)
+        Mockito.`when`(info.getSubtypeAt(0)).thenReturn(subtype)
+        return info
     }
 
     private fun currentSubtype() = RichInputMethodManager.getInstance().currentSubtype.rawSubtype
