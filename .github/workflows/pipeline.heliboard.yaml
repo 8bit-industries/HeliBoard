@@ -1,5 +1,10 @@
 name: HeliBoard
 
+# What a run is called in the list of runs. It is fixed when the run starts,
+# before any job has run, so it can carry the branch but not the version;
+# the version is the headline on the run's own page.
+run-name: HeliBoard ${{ github.head_ref || github.ref_name }}
+
 # The pipeline of this fork. `beta` is the fork's own line and its default
 # branch, based on upstream's latest stable release tag; `main` is left
 # exactly as upstream has it, so this file and the job.*.yaml templates

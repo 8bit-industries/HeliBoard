@@ -152,7 +152,10 @@ jobs:
             echo "title=${title}"
             echo "publish=${publish}"
           } >> "$GITHUB_OUTPUT"
+          # The run's name cannot carry the version, so the run's page does:
+          # as an annotation at its top and as the headline of the summary.
+          echo "::notice title=HeliBoard v${version}::${counter} commits on top of ${base}, branch ${branch}, release: ${publish}"
           {
-            echo "## ${version}"
+            echo "# HeliBoard v${version}"
             echo "${counter} commits on top of \`${base}\`, branch \`${branch}\`, release: \`${publish}\`"
           } >> "$GITHUB_STEP_SUMMARY"
