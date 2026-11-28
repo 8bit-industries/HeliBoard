@@ -18,7 +18,7 @@ runs:
   using: composite
   steps:
     - name: Setup JDK
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@v6
       with:
         distribution: ${{ inputs.java-distribution }}
         java-version: ${{ inputs.java-version }}
@@ -27,4 +27,4 @@ runs:
     # The cache is written from the default branch only and read everywhere
     # else, so a pull request cannot poison the cache a release build reads.
     - name: Setup Gradle
-      uses: gradle/actions/setup-gradle@v4
+      uses: gradle/actions/setup-gradle@v5

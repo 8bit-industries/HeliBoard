@@ -40,7 +40,7 @@ jobs:
     # A test that hangs would otherwise hold the runner for six hours.
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Gradle
         uses: ./.github/actions/setup-gradle
@@ -60,7 +60,7 @@ jobs:
 
       - name: Upload reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-reports
           path: "**/build/reports"
