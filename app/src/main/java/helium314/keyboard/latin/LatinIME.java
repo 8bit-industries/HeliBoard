@@ -103,6 +103,7 @@ import java.util.concurrent.TimeUnit;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.content.ContextCompat;
 
 /**
@@ -200,7 +201,8 @@ public class LatinIME extends InputMethodService implements
     public static final class UIHandler extends LeakGuardHandlerWrapper<LatinIME> {
         private static final int MSG_UPDATE_SHIFT_STATE = 0;
         private static final int MSG_PENDING_IMS_CALLBACK = 1;
-        private static final int MSG_UPDATE_SUGGESTION_STRIP = 2;
+        @VisibleForTesting
+        static final int MSG_UPDATE_SUGGESTION_STRIP = 2;
         private static final int MSG_SHOW_GESTURE_PREVIEW_AND_SET_SUGGESTIONS = 3;
         private static final int MSG_RESUME_SUGGESTIONS = 4;
         private static final int MSG_REOPEN_DICTIONARIES = 5;
@@ -1431,12 +1433,26 @@ public class LatinIME extends InputMethodService implements
         if (KeyCode.VOICE_INPUT == event.getKeyCode()) {
             mRichImm.switchToShortcutIme(this);
         }
+        onCodeInputAndUpdateState(event);
+        mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
+    }
+
+    /**
+     * Like {@link #onEvent(Event)}, but for an event decoded from a hardware key. It updates suggestions
+     * and shift state like any other input, but does not pass the event to the software keyboard's
+     * layout state, which a hardware key must not drive.
+     */
+    public void onHardwareEvent(@NonNull final Event event) {
+        // TODO: the caps mode of the software keyboard is not necessarily correct for a hardware keyboard right now
+        onCodeInputAndUpdateState(event);
+    }
+
+    private void onCodeInputAndUpdateState(@NonNull final Event event) {
         final InputTransaction completeInputTransaction =
                 mInputLogic.onCodeInput(mSettings.getCurrent(), event,
                         mKeyboardSwitcher.getKeyboardCapsMode(),
                         mKeyboardSwitcher.getCurrentKeyboardScript(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
-        mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
     }
 
     public void onTextInput(@Nullable String rawText) {
