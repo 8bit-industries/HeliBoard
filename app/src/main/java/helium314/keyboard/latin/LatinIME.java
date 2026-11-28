@@ -1040,6 +1040,7 @@ public class LatinIME extends InputMethodService implements
                 FloatingKeyboardUtils.setFloating(mInputView);
             setNavigationBarColor();
             workaroundForHuaweiStatusBarIssue();
+            mLanguageSwitchShortcut.onWindowShown();
         }
     }
 

@@ -17,6 +17,8 @@ import helium314.keyboard.latin.utils.SubtypeSettings
  * one: the first other enabled input method that is a real keyboard. Without one, the walk wraps around.
  * With a single enabled language, or with the setting [Settings.PREF_HARDWARE_LANGUAGE_SWITCH] off, the key is left
  * unhandled, so Android keeps its own behaviour.
+ *
+ * Coming back to this keyboard, in toolbar-only mode, shows the language the walk resumes with ([onWindowShown]).
  */
 class LanguageSwitchShortcut(private val latinIME: LatinIME) {
     /** Set when the key down was consumed, so that its key up is consumed too, even when Ctrl was released first. */
@@ -28,6 +30,12 @@ class LanguageSwitchShortcut(private val latinIME: LatinIME) {
      * request without telling, and then the language must stay as it is.
      */
     private var resumeSubtype: InputMethodSubtype? = null
+
+    /**
+     * An instance lives as long as the keyboard service, which the system creates when the user switches to this
+     * keyboard. It is also created on other occasions, e.g. after the app was updated.
+     */
+    private var languageShownSinceCreated = false
 
     fun onKeyDown(event: KeyEvent): Boolean {
         // any key reaching this keyboard means that a requested hand-over did not happen
@@ -60,6 +68,14 @@ class LanguageSwitchShortcut(private val latinIME: LatinIME) {
         if (!consumedKeyDown || event.keyCode != KeyEvent.KEYCODE_SPACE) return false
         consumedKeyDown = false
         return true
+    }
+
+    /** Shows the language once after the keyboard was selected, in toolbar-only mode nothing else shows it. */
+    fun onWindowShown() {
+        if (languageShownSinceCreated) return
+        languageShownSinceCreated = true
+        if (!Settings.getInstance().readShowToolbarOnly() || SubtypeSettings.getEnabledSubtypes(true).size < 2) return
+        KeyboardSwitcher.getInstance().showLanguageToast(RichInputMethodManager.getInstance().currentSubtype.rawSubtype.displayName())
     }
 
     /** The system destroys this keyboard when it switches to another one. */

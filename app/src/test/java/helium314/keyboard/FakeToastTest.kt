@@ -174,10 +174,7 @@ class FakeToastTest {
 
     @Test fun quickCtrlSpacePressesShowOnePillChangingItsText() {
         latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
-        val english = SubtypeSettings.getResourceSubtypesForLocale("en-US".constructLocale()).first()
-        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), english)
-        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), SubtypeSettings.getResourceSubtypesForLocale("nl".constructLocale()).first())
-        latinIME.switchToSubtype(english)
+        enableEnglishAndDutch()
         val ctrlSpace = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SPACE, 0, KeyEvent.META_CTRL_ON)
         latinIME.onKeyDown(KeyEvent.KEYCODE_SPACE, ctrlSpace)
         assertEquals(listOf("Dutch"), shownTexts())
@@ -188,6 +185,43 @@ class FakeToastTest {
         assertEquals(listOf("Dutch"), shownTexts())
         latinIME.onKeyDown(KeyEvent.KEYCODE_SPACE, ctrlSpace)
         assertEquals(listOf("English (US)"), shownTexts())
+    }
+
+    // the keyboard service is created when the user switches to this keyboard
+    @Config(qualifiers = "keysexposed-qwerty")
+    @Test fun inToolbarOnlyModeTheLanguageIsShownOnceWhenTheKeyboardIsSelected() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_SHOW_ONLY_TOOLBAR_WITH_HARDWARE_KEYBOARD, true) }
+        enableEnglishAndDutch()
+        latinIME.onWindowShown()
+        idle(0)
+        assertEquals(listOf("English (US)"), shownTexts())
+        idle(2100)
+        latinIME.onWindowShown()
+        idle(0)
+        assertEquals(emptyList(), shownTexts())
+    }
+
+    @Config(qualifiers = "keysexposed-qwerty")
+    @Test fun withOneLanguageNoLanguageIsShownWhenTheKeyboardIsSelected() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_SHOW_ONLY_TOOLBAR_WITH_HARDWARE_KEYBOARD, true) }
+        latinIME.onWindowShown()
+        idle(0)
+        assertEquals(emptyList(), shownTexts())
+    }
+
+    @Test fun withTheFullKeyboardNoLanguageIsShownWhenTheKeyboardIsSelected() {
+        enableEnglishAndDutch()
+        latinIME.onWindowShown()
+        idle(0)
+        assertEquals(emptyList(), shownTexts())
+    }
+
+    /** English (US) and Dutch enabled, English selected. */
+    private fun enableEnglishAndDutch() {
+        val english = SubtypeSettings.getResourceSubtypesForLocale("en-US".constructLocale()).first()
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), english)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), SubtypeSettings.getResourceSubtypesForLocale("nl".constructLocale()).first())
+        latinIME.switchToSubtype(english)
     }
 
     @AfterTest fun disableTheLanguagesAgain() {
