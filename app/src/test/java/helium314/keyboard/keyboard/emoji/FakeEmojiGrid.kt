@@ -33,7 +33,13 @@ class FakeEmojiGrid(
     override fun cells() = cells
     override fun firstVisibleCell() = firstVisible
     override fun select(cell: Int) { selected = cell }
-    override fun enter(cell: Int) { entered += cell }
+    /** what entering an emoji does besides recording it */
+    var onEnter: (Int) -> Unit = {}
+
+    override fun enter(cell: Int) {
+        entered += cell
+        onEnter(cell)
+    }
     override fun showCategory(offset: Int) {
         categoryChanges += offset
         category += offset
@@ -51,8 +57,12 @@ class FakeEmojiGrid(
     }
     override fun variantCells() = (0 until 5).map { Cell(x = it * 40, y = 0) }
     override fun selectVariant(variant: Int) { selectedVariant = variant }
+    /** what entering a variant does besides recording it */
+    var onEnterVariant: (Int) -> Unit = {}
+
     override fun enterVariant(variant: Int) {
         enteredVariants += variant
+        onEnterVariant(variant)
         variantsShowing = false
     }
     override fun closeVariants() { variantsShowing = false }
