@@ -26,7 +26,10 @@ run-name: "8bit keyboard ${{ github.head_ref || github.ref_name }}${{ github.eve
 #
 # No `paths` filter on purpose: `scan / gitleaks`, `test / android` and
 # `build / android` are required status checks, and a required check whose
-# workflow never starts blocks the pull request forever.
+# workflow never starts blocks the pull request forever. The `changes` job
+# does the filtering instead: when none of the code paths changed, scan
+# still runs, test and build report as skipped, which satisfies their
+# required checks, and with no APK there is no release either.
 on:
   pull_request:
   push:
@@ -47,6 +50,24 @@ jobs:
   scan:
     uses: ./.github/workflows/job.scan.yaml
 
+  # Whether the change touches anything the tests or the APK are made from.
+  # Documentation, store texts, artwork and editor settings are left out,
+  # so a change to those only runs scan. A manual run always counts as
+  # changed.
+  changes:
+    uses: ./.github/workflows/job.changes.yaml
+    with:
+      paths: |
+        app/**
+        tools/**
+        gradle/**
+        .github/**
+        build.gradle.kts
+        settings.gradle
+        gradle.properties
+        gradlew
+        gradlew.bat
+
   # Before the build, so the build can name the APK after the version.
   version:
     needs: [scan]
@@ -62,9 +83,10 @@ jobs:
   # The init script leaves out XLinkTest, which fails whenever a website
   # linked from README.md is down; see .github/gradle/pipeline.init.gradle.
   test:
-    needs: [scan]
+    needs: [scan, changes]
     uses: ./.github/workflows/job.test-android.yaml
     with:
+      skip: ${{ needs.changes.outputs.changed != 'true' }}
       task: testRunTestsUnitTest
       arguments: >-
         --init-script .github/gradle/pipeline.init.gradle
@@ -75,9 +97,10 @@ jobs:
   # it only has to prove the code builds, and the signing key stays out of
   # runs that a pull request can change. Every other run signs.
   build:
-    needs: [scan, version]
+    needs: [scan, version, changes]
     uses: ./.github/workflows/job.build-android.yaml
     with:
+      skip: ${{ needs.changes.outputs.changed != 'true' }}
       task: assembleRelease
       apk-directory: app/build/outputs/apk/release
       sign: ${{ github.event_name != 'pull_request' }}
@@ -90,10 +113,11 @@ jobs:
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
   # Only `beta` is released: `version` says so, and says no for a commit
-  # that is released already.
+  # that is released already. A change outside the code paths has no APK,
+  # so it is not released.
   release:
-    needs: [version, test, build]
-    if: needs.version.outputs.publish == 'true'
+    needs: [version, test, build, changes]
+    if: needs.version.outputs.publish == 'true' && needs.changes.outputs.changed == 'true'
     permissions:
       contents: write
     uses: ./.github/workflows/job.release-github.yaml

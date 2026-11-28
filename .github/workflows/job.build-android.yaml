@@ -52,6 +52,14 @@ on:
         required: false
         type: string
         default: "17"
+      skip:
+        description: >-
+          Skip the job, so it reports as skipped under its usual check name
+          and a required check is still satisfied. Used when the change
+          touches none of the code paths.
+        required: false
+        type: boolean
+        default: false
     secrets:
       ANDROID_KEYSTORE_BASE64:
         description: The signing keystore, base64-encoded. Needed when `sign` is true.
@@ -85,6 +93,7 @@ permissions:
 jobs:
   build:
     name: android
+    if: ${{ !inputs.skip }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
@@ -101,7 +110,7 @@ jobs:
       APK_NAME: ${{ inputs.apk-name }}
       EXPECTED_VERSION_NAME: ${{ inputs.expected-version-name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Gradle
         uses: ./.github/actions/setup-gradle
@@ -182,7 +191,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.name.outputs.name }}
           path: ${{ inputs.apk-directory }}/*.apk
@@ -190,7 +199,7 @@ jobs:
 
       - name: Upload reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-reports
           path: "**/build/reports"
