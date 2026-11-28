@@ -1,4 +1,4 @@
-# 8bit keyboard
+# 8bit keyboard 👾
 
 8bit keyboard is a fork of [HeliBoard](https://github.com/HeliBorg/HeliBoard), based on its latest stable release (4.2).
 For the features and documentation of the original keyboard, see HeliBoard's [feature list](https://github.com/HeliBorg/HeliBoard#features) and [wiki](https://github.com/HeliBorg/HeliBoard/wiki).
@@ -7,41 +7,41 @@ For the features and documentation of the original keyboard, see HeliBoard's [fe
 
 ## Contributions
 
-Coming fixes:
+🚧 Coming fixes:
 
-### [Physical keyboard capabilities](https://github.com/8bit-industries/keyboard/issues/2)
+### ⌨️ [Physical keyboard capabilities](https://github.com/8bit-industries/keyboard/issues/2)
 
 Makes the keyboard fully usable from a physical keyboard when it shows only its toolbar. The fixes below each cover one part of that.
 
-#### [Crash on Space or Enter with a modifier](https://github.com/8bit-industries/keyboard/issues/5)
+#### 💥 [Crash on Space or Enter with a modifier](https://github.com/8bit-industries/keyboard/issues/5)
 
 With "Hardware keyboard support" on, Ctrl+Space and similar combinations crash the keyboard. After the fix such a key press is left to Android.
 
-#### [Suggestions lag behind on a physical keyboard](https://github.com/8bit-industries/keyboard/issues/6)
+#### 🐢 [Suggestions lag behind on a physical keyboard](https://github.com/8bit-industries/keyboard/issues/6)
 
 Text typed on a physical keyboard does not update the suggestion bar. After the fix every hardware key refreshes the suggestions, as on-screen keys do.
 
-#### [Toolbar under the system's bottom bar](https://github.com/8bit-industries/keyboard/issues/8)
+#### 📐 [Toolbar under the system's bottom bar](https://github.com/8bit-industries/keyboard/issues/8)
 
 In toolbar-only mode the toolbar is drawn underneath the system's navigation bar. After the fix it sits above it, and the emoji and clipboard views can be opened from the toolbar.
 
-#### [Pop-ups above the keyboard and the text field](https://github.com/8bit-industries/keyboard/issues/9)
+#### 💬 [Pop-ups above the keyboard and the text field](https://github.com/8bit-industries/keyboard/issues/9)
 
 Short messages such as "Copied" appear just above the keyboard, and above the text field when the app reports where it is. Messages stack, with at most three shown at once.
 
-#### [Switch language with Ctrl+Space](https://github.com/8bit-industries/keyboard/issues/10)
+#### 🌐 [Switch language with Ctrl+Space](https://github.com/8bit-industries/keyboard/issues/10)
 
 Ctrl+Space walks forward through the enabled languages and Shift+Ctrl+Space backward, with a small pill showing the new language. At the end of the list it hands over to the next keyboard app.
 
-#### [Swipe the suggestion bar to move the cursor](https://github.com/8bit-industries/keyboard/issues/11)
+#### 👆 [Swipe the suggestion bar to move the cursor](https://github.com/8bit-industries/keyboard/issues/11)
 
 In toolbar-only mode there is no space bar to swipe. A sideways swipe on the suggestion bar does what the space bar swipe is set to do.
 
-#### [Emoji view from a physical keyboard](https://github.com/8bit-industries/keyboard/issues/12)
+#### 😀 [Emoji view from a physical keyboard](https://github.com/8bit-industries/keyboard/issues/12)
 
 Arrow keys move a selection through the emoji, Enter enters it, Tab switches category and holding Enter opens the skin tones. The emoji key of the Clicks Power Keyboard opens and closes the view.
 
-### [Dutch next-word suggestions](https://github.com/8bit-industries/keyboard/issues/14)
+### 🇳🇱 [Dutch next-word suggestions](https://github.com/8bit-industries/keyboard/issues/14)
 
 The bundled Dutch dictionary has no word pairs, so it suggests no next words. This brings in a Dutch dictionary that does.
 
