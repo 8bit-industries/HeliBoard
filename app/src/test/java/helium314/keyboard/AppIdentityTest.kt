@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import helium314.keyboard.dictionarypack.DictionaryPackConstants
 import helium314.keyboard.latin.BuildConfig
 import helium314.keyboard.latin.LatinIME
+import helium314.keyboard.latin.spellcheck.AndroidSpellCheckerService
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import kotlin.test.Test
@@ -36,6 +37,15 @@ class AppIdentityTest {
 
         assertEquals(expectedName, context.applicationInfo.loadLabel(packageManager).toString())
         assertEquals(expectedName, keyboard.loadLabel(packageManager).toString())
+    }
+
+    // Android lists spell checkers by this label only, so upstream's name would give two identical entries
+    @Test fun spellCheckerIsListedUnderTheForksName() {
+        val expectedName = if (isDebugBuild) "8Bit Keyboard debug Spell Checker" else "8Bit Keyboard Spell Checker"
+        val packageManager = context.packageManager
+        val spellChecker = packageManager.getServiceInfo(ComponentName(context, AndroidSpellCheckerService::class.java), 0)
+
+        assertEquals(expectedName, spellChecker.loadLabel(packageManager).toString())
     }
 
     // Android refuses to install an app that declares an authority another installed app already has
