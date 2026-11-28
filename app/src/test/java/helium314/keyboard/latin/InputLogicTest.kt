@@ -448,7 +448,7 @@ class InputLogicTest {
         assertEquals(1, emojiGrid.selected)
         // and a plain letter types and asks for one suggestion bar update
         assertEquals(true, latinIME.onKeyDown(KeyEvent.KEYCODE_A, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0, 0)))
-        assertEquals(1, delayedMessages.count { it.what == 2 }) // MSG_UPDATE_SUGGESTION_STRIP
+        assertEquals(1, delayedMessages.count { it.what == LatinIME.UIHandler.MSG_UPDATE_SUGGESTION_STRIP })
         handleMessages()
         assertEquals("a", text)
 
@@ -460,7 +460,7 @@ class InputLogicTest {
 
         // with the view closed too
         assertEquals(true, latinIME.onKeyDown(KeyEvent.KEYCODE_B, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_B, 0, 0)))
-        assertEquals(1, delayedMessages.count { it.what == 2 }) // MSG_UPDATE_SUGGESTION_STRIP
+        assertEquals(1, delayedMessages.count { it.what == LatinIME.UIHandler.MSG_UPDATE_SUGGESTION_STRIP })
         handleMessages()
         assertEquals("ab", text)
 
