@@ -7,6 +7,7 @@ import android.view.inputmethod.InputMethodSubtype
 import helium314.keyboard.latin.LatinIME
 import helium314.keyboard.latin.RichInputMethodManager
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.SubtypeLocaleUtils.displayName
 import helium314.keyboard.latin.utils.SubtypeSettings
 
 /**
@@ -50,6 +51,8 @@ class LanguageSwitchShortcut(private val latinIME: LatinIME) {
             }
         }
         latinIME.switchToSubtype(nextSubtype)
+        // toolbar-only mode has no space bar, the only other place that shows the language
+        KeyboardSwitcher.getInstance().showLanguageToast(nextSubtype.displayName())
         return true
     }
 

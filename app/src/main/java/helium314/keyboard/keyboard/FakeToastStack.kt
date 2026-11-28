@@ -18,7 +18,8 @@ import helium314.keyboard.latin.R
  * show there without the notification permission.
  *
  * Every message is its own view in [stack], the newest message lowest. Each message disappears after its own time,
- * and at most [MAX_MESSAGES] are shown: a further one removes the oldest.
+ * and at most [MAX_MESSAGES] are shown: a further one removes the oldest. The language pill ([showLanguage]) is
+ * the exception: it exists once, stays the lowest, and changes its text in place.
  *
  * The stack starts just above [keyboardFrame], which is only the toolbar in toolbar-only mode. [stack] is laid out at
  * the bottom of [inputView], its parent, and is moved up with a translation only, so it never changes the size of
@@ -29,6 +30,7 @@ class FakeToastStack(private val inputView: View, private val stack: ViewGroup, 
     private var editorTopOnScreen: Int? = null
     private val handler = Handler(Looper.getMainLooper())
     private val pendingHides = HashMap<View, Runnable>()
+    private var languagePill: TextView? = null
     private val gap = stack.resources.getDimensionPixelSize(R.dimen.fake_toast_gap)
     private val cursorLinePadding = stack.resources.getDimensionPixelSize(R.dimen.fake_toast_cursor_line_padding)
 
@@ -39,11 +41,29 @@ class FakeToastStack(private val inputView: View, private val stack: ViewGroup, 
 
     fun show(text: CharSequence, durationMillis: Long) {
         val toast = createToast(text)
+        add(toast)
+        scheduleHide(toast, durationMillis)
+    }
+
+    /**
+     * Shows the name of a language in the language pill. A pill that is showing takes the new text and its time
+     * starts again, so switching quickly shows one pill changing its text.
+     */
+    fun showLanguage(text: CharSequence, durationMillis: Long) {
+        val pill = languagePill?.also { it.text = text }
+            ?: createToast(text).also {
+                add(it)
+                languagePill = it
+            }
+        scheduleHide(pill, durationMillis)
+    }
+
+    /** Adds [toast] as the newest message: the lowest, but above the language pill. */
+    private fun add(toast: View) {
         while (stack.childCount >= MAX_MESSAGES) remove(stack.getChildAt(0))
-        stack.addView(toast)
+        stack.addView(toast, languagePill?.let { stack.indexOfChild(it) } ?: -1)
         toast.startAnimation(AnimationUtils.loadAnimation(stack.context, R.anim.fade_in))
         position()
-        scheduleHide(toast, durationMillis)
     }
 
     /**
@@ -110,6 +130,7 @@ class FakeToastStack(private val inputView: View, private val stack: ViewGroup, 
         pendingHides.remove(toast)?.let { handler.removeCallbacks(it) }
         val hide = Runnable {
             pendingHides.remove(toast)
+            if (toast === languagePill) languagePill = null
             // a view group keeps drawing a removed child until the child's animation has ended
             toast.startAnimation(AnimationUtils.loadAnimation(stack.context, R.anim.fade_out))
             stack.removeView(toast)
@@ -120,6 +141,7 @@ class FakeToastStack(private val inputView: View, private val stack: ViewGroup, 
 
     private fun remove(toast: View) {
         pendingHides.remove(toast)?.let { handler.removeCallbacks(it) }
+        if (toast === languagePill) languagePill = null
         stack.removeView(toast)
     }
 
