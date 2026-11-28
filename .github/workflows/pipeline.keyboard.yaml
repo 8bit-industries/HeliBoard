@@ -3,7 +3,11 @@ name: 8bit keyboard
 # What a run is called in the list of runs. It is fixed when the run starts,
 # before any job has run, so it can carry the branch but not the version;
 # the version is the headline on the run's own page.
-run-name: 8bit keyboard ${{ github.head_ref || github.ref_name }}
+#
+# A pull request's run also carries the pull request's title. A push or a
+# manual run does not get the commit message: a squash commit's message is
+# the whole pull request body, and an expression cannot cut it to one line.
+run-name: "8bit keyboard ${{ github.head_ref || github.ref_name }}${{ github.event.pull_request.title && format(': {0}', github.event.pull_request.title) || '' }}"
 
 # The pipeline of this fork. `beta` is the fork's own line and its default
 # branch; `main` is upstream's latest stable release and nothing else, so
