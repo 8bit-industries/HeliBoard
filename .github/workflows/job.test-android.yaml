@@ -20,6 +20,14 @@ on:
         required: false
         type: string
         default: "17"
+      skip:
+        description: >-
+          Skip the job, so it reports as skipped under its usual check name
+          and a required check is still satisfied. Used for changes that
+          touch documentation only.
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,6 +35,7 @@ permissions:
 jobs:
   test:
     name: android
+    if: ${{ !inputs.skip }}
     runs-on: ubuntu-latest
     # A test that hangs would otherwise hold the runner for six hours.
     timeout-minutes: 30

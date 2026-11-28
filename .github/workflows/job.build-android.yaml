@@ -52,6 +52,14 @@ on:
         required: false
         type: string
         default: "17"
+      skip:
+        description: >-
+          Skip the job, so it reports as skipped under its usual check name
+          and a required check is still satisfied. Used for changes that
+          touch documentation only.
+        required: false
+        type: boolean
+        default: false
     secrets:
       ANDROID_KEYSTORE_BASE64:
         description: The signing keystore, base64-encoded. Needed when `sign` is true.
@@ -85,6 +93,7 @@ permissions:
 jobs:
   build:
     name: android
+    if: ${{ !inputs.skip }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
