@@ -1,0 +1,155 @@
+# Job template: build the APKs of one build variant, optionally sign them,
+# and hand them on as a workflow artifact.
+# Called by pipeline.heliboard.yaml; never triggered directly.
+#
+# This repository's own file, like the two actions it uses -- unlike the job
+# templates beside it that are marked as copies.
+#
+# Signing happens AFTER the Gradle build, with apksigner, so the build files
+# need no signingConfig and no keystore path, and stay as upstream has them.
+# The keystore comes from the repository's secrets and never touches the
+# checkout.
+name: job.build-android
+
+on:
+  workflow_call:
+    inputs:
+      task:
+        description: Gradle task that assembles the variant, e.g. assembleRelease.
+        required: false
+        type: string
+        default: assembleRelease
+      apk-directory:
+        description: Directory the task writes its APKs to, relative to the repository root.
+        required: false
+        type: string
+        default: app/build/outputs/apk/release
+      sign:
+        description: >-
+          Sign the APKs with the keystore from the secrets. Turn it off for
+          builds that only prove the code compiles, such as pull requests.
+        required: false
+        type: boolean
+        default: true
+      artifact-name:
+        description: Name of the workflow artifact the APKs are uploaded as.
+        required: false
+        type: string
+        default: apk
+      java-version:
+        description: JDK major version to build with.
+        required: false
+        type: string
+        default: "17"
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        description: The signing keystore, base64-encoded. Needed when `sign` is true.
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        description: Password of the keystore.
+        required: false
+      ANDROID_KEY_ALIAS:
+        description: Alias of the signing key inside the keystore.
+        required: false
+      ANDROID_KEY_PASSWORD:
+        description: Password of the signing key.
+        required: false
+    outputs:
+      version-name:
+        description: versionName of the built application, read back from the APK.
+        value: ${{ jobs.build.outputs.version-name }}
+      version-code:
+        description: versionCode of the built application, read back from the APK.
+        value: ${{ jobs.build.outputs.version-code }}
+      signed:
+        description: Whether the uploaded APKs are signed ("true" or "false").
+        value: ${{ jobs.build.outputs.signed }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      version-name: ${{ steps.version.outputs.name }}
+      version-code: ${{ steps.version.outputs.code }}
+      signed: ${{ inputs.sign }}
+    env:
+      # Through the environment rather than interpolated into the commands,
+      # so an input cannot inject shell.
+      TASK: ${{ inputs.task }}
+      APK_DIRECTORY: ${{ inputs.apk-directory }}
+      SIGNED: ${{ inputs.sign }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Gradle
+        uses: ./.github/actions/setup-gradle
+        with:
+          java-version: ${{ inputs.java-version }}
+
+      # The Android SDK is preinstalled on the runner (ANDROID_HOME) with its
+      # licences accepted, so the Android Gradle plugin downloads any SDK or
+      # NDK package the project pins and the image lacks.
+      - name: Assemble
+        run: ./gradlew "$TASK"
+
+      - name: Sign
+        if: inputs.sign
+        uses: ./.github/actions/sign-apk
+        with:
+          apk-directory: ${{ inputs.apk-directory }}
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      # Read back from the APK rather than parsed out of a build file: it is
+      # what Android will see, whatever the build did to produce it.
+      - name: Read version
+        id: version
+        run: |
+          set -euo pipefail
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)
+          # sed, not head, picks the first line here and below: head exits
+          # early, and under pipefail the SIGPIPE that gives the writer
+          # fails the step.
+          apk=$(find "$APK_DIRECTORY" -maxdepth 1 -name '*.apk' | sort | sed -n '1p')
+          if [ -z "$apk" ]; then
+            echo "::error::No APK found in ${APK_DIRECTORY}."
+            exit 1
+          fi
+          badging=$("$build_tools/aapt2" dump badging "$apk" | sed -n '/^package:/p')
+          name=$(printf '%s' "$badging" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+          code=$(printf '%s' "$badging" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")
+          if [ -z "$name" ] || [ -z "$code" ]; then
+            echo "::error::Could not read the version from ${apk}."
+            exit 1
+          fi
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+          echo "code=${code}" >> "$GITHUB_OUTPUT"
+          {
+            echo "## build: ${TASK}"
+            echo "Version \`${name}\` (code \`${code}\`), signed: \`${SIGNED}\`"
+            echo '```'
+            (cd "$APK_DIRECTORY" && sha256sum -- *.apk)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ inputs.apk-directory }}/*.apk
+          if-no-files-found: error
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-reports
+          path: "**/build/reports"
+          if-no-files-found: ignore
