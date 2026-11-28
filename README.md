@@ -41,10 +41,6 @@ In toolbar-only mode there is no space bar to swipe. A sideways swipe on the sug
 
 Arrow keys move a selection through the emoji, Enter enters it, Tab switches category and holding Enter opens the skin tones. The emoji key of the Clicks Power Keyboard opens and closes the view.
 
-### 🇳🇱 [Dutch next-word suggestions](https://github.com/8bit-industries/keyboard/issues/14)
-
-The bundled Dutch dictionary has no word pairs, so it suggests no next words. This brings in a Dutch dictionary that does.
-
 ## License
 
 8bit keyboard, like HeliBoard (a fork of OpenBoard), is licensed under the GNU General Public License v3.0.
