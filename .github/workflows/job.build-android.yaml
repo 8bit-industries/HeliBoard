@@ -55,8 +55,8 @@ on:
       skip:
         description: >-
           Skip the job, so it reports as skipped under its usual check name
-          and a required check is still satisfied. Used for changes that
-          touch documentation only.
+          and a required check is still satisfied. Used when the change
+          touches none of the code paths.
         required: false
         type: boolean
         default: false

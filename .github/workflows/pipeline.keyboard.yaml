@@ -26,8 +26,8 @@ run-name: "8bit keyboard ${{ github.head_ref || github.ref_name }}${{ github.eve
 #
 # No `paths` filter on purpose: `scan / gitleaks`, `test / android` and
 # `build / android` are required status checks, and a required check whose
-# workflow never starts blocks the pull request forever. A change that
-# touches documentation only is found by the `changes` job instead: scan
+# workflow never starts blocks the pull request forever. The `changes` job
+# does the filtering instead: when none of the code paths changed, scan
 # still runs, test and build report as skipped, which satisfies their
 # required checks, and with no APK there is no release either.
 on:
@@ -50,43 +50,23 @@ jobs:
   scan:
     uses: ./.github/workflows/job.scan.yaml
 
-  # Whether the change touches documentation only: Markdown files anywhere
-  # and the licence files, none of which go into the APK. A manual run, a
-  # new branch and anything that cannot be compared count as code, so in
-  # doubt everything runs.
+  # Whether the change touches anything the tests or the APK are made from.
+  # Documentation, store texts, artwork and editor settings are left out,
+  # so a change to those only runs scan. A manual run always counts as
+  # changed.
   changes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      docs-only: ${{ steps.diff.outputs.docs-only }}
-    steps:
-      # Full history without file contents: enough to list changed paths.
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          filter: blob:none
-
-      - name: Compare
-        id: diff
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          set -euo pipefail
-          docs_only=false
-          if [ "$EVENT" != "workflow_dispatch" ] \
-            && [ -n "$BASE" ] && [ "$BASE" != "0000000000000000000000000000000000000000" ] \
-            && git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
-            changed=$(git diff --name-only --no-renames "${BASE}...${HEAD}")
-            if [ -n "$changed" ] \
-              && ! printf '%s\n' "$changed" | grep -qvE '(\.md$|^LICENSE[^/]*$)'; then
-              docs_only=true
-            fi
-            printf 'Changed files:\n%s\n' "$changed"
-          fi
-          echo "Documentation only: ${docs_only}"
-          echo "docs-only=${docs_only}" >> "$GITHUB_OUTPUT"
+    uses: ./.github/workflows/job.changes.yaml
+    with:
+      paths: |
+        app/**
+        tools/**
+        gradle/**
+        .github/**
+        build.gradle.kts
+        settings.gradle
+        gradle.properties
+        gradlew
+        gradlew.bat
 
   # Before the build, so the build can name the APK after the version.
   version:
@@ -106,7 +86,7 @@ jobs:
     needs: [scan, changes]
     uses: ./.github/workflows/job.test-android.yaml
     with:
-      skip: ${{ needs.changes.outputs.docs-only == 'true' }}
+      skip: ${{ needs.changes.outputs.changed != 'true' }}
       task: testRunTestsUnitTest
       arguments: >-
         --init-script .github/gradle/pipeline.init.gradle
@@ -120,7 +100,7 @@ jobs:
     needs: [scan, version, changes]
     uses: ./.github/workflows/job.build-android.yaml
     with:
-      skip: ${{ needs.changes.outputs.docs-only == 'true' }}
+      skip: ${{ needs.changes.outputs.changed != 'true' }}
       task: assembleRelease
       apk-directory: app/build/outputs/apk/release
       sign: ${{ github.event_name != 'pull_request' }}
@@ -133,11 +113,11 @@ jobs:
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
   # Only `beta` is released: `version` says so, and says no for a commit
-  # that is released already. A documentation-only change has no APK, so
-  # it is not released.
+  # that is released already. A change outside the code paths has no APK,
+  # so it is not released.
   release:
     needs: [version, test, build, changes]
-    if: needs.version.outputs.publish == 'true' && needs.changes.outputs.docs-only != 'true'
+    if: needs.version.outputs.publish == 'true' && needs.changes.outputs.changed == 'true'
     permissions:
       contents: write
     uses: ./.github/workflows/job.release-github.yaml
