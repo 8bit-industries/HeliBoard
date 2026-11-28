@@ -1,0 +1,88 @@
+# Copy of the 8bit-industries shared job template job.release-github.yaml.
+# Do not edit it here: change the source and copy it again.
+name: job.release-github
+
+on:
+  workflow_call:
+    inputs:
+      artifact-name:
+        description: Workflow artifact whose files become the release assets.
+        required: true
+        type: string
+      tag:
+        description: Tag to create for the release. Must not exist yet.
+        required: true
+        type: string
+      title:
+        description: Release title. Defaults to the tag.
+        required: false
+        type: string
+        default: ""
+      prerelease:
+        description: Mark the release as a prerelease.
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: github
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download ${{ inputs.artifact-name }}
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: assets
+
+      - name: Create release ${{ inputs.tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # Through the environment rather than interpolated into the
+          # command, so an input cannot inject shell.
+          ARTIFACT_NAME: ${{ inputs.artifact-name }}
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(assets/*)
+          if [ "${#assets[@]}" -eq 0 ]; then
+            echo "::error::Artifact ${ARTIFACT_NAME} holds no files to release."
+            exit 1
+          fi
+
+          # GitHub's own changelog: the pull requests merged since the
+          # previous release, and a link comparing the two tags. The first
+          # release of a repository lists everything up to it.
+          gh api "repos/${GH_REPO}/releases/generate-notes" \
+            -f tag_name="$TAG" \
+            -f target_commitish="$GITHUB_SHA" \
+            --jq .body > changelog.md
+
+          {
+            cat changelog.md
+            echo
+            echo "Built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}."
+            echo
+            echo '```'
+            (cd assets && sha256sum -- *)
+            echo '```'
+          } > notes.md
+
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+
+          gh release create "$TAG" "${assets[@]}" \
+            --target "$GITHUB_SHA" \
+            --title "${TITLE:-$TAG}" \
+            --notes-file notes.md \
+            "${flags[@]}"
+
+          echo "Released [${TAG}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG})" >> "$GITHUB_STEP_SUMMARY"
