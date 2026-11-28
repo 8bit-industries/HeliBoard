@@ -61,7 +61,10 @@ public final class EmojiAltPhysicalKeyDetector {
             }
             final Pair<Integer, Integer> key =
                     Pair.create(keyEvent.getKeyCode(), keyEvent.getMetaState());
-            if (mKeySet.contains(key) && !KeyEvent.isModifierKey(keyEvent.getKeyCode())) {
+            // Caps Lock, Num Lock and Scroll Lock do not change a chord
+            final Pair<Integer, Integer> chord = Pair.create(keyEvent.getKeyCode(), keyEvent.getMetaState()
+                    & ~(KeyEvent.META_CAPS_LOCK_ON | KeyEvent.META_NUM_LOCK_ON | KeyEvent.META_SCROLL_LOCK_ON));
+            if (mKeySet.contains(chord) && !KeyEvent.isModifierKey(keyEvent.getKeyCode())) {
                 // a chord: act once on the press, also when the key is held
                 mCanFire = false;
                 mTakenKeyCode = keyEvent.getKeyCode();

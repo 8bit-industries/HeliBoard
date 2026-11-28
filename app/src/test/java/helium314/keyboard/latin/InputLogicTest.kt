@@ -373,6 +373,18 @@ class InputLogicTest {
         assertEquals("", text)
     }
 
+    @Test fun theAltKChordIsTakenWithCapsLockOrNumLockOn() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        listOf(KeyEvent.META_CAPS_LOCK_ON, KeyEvent.META_NUM_LOCK_ON, KeyEvent.META_SCROLL_LOCK_ON).forEach { lock ->
+            assertEquals(false, hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT or lock))
+            assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT or lock), "press with $lock")
+            assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_K, lock), "release with $lock")
+            assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT, lock))
+        }
+        assertEquals(3, toggles.size)
+        assertEquals("", text)
+    }
+
     // e.g. the release went to another window
     @Test fun aLostReleaseOfTheChordDoesNotSwallowALaterRelease() {
         latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
@@ -436,6 +448,12 @@ class InputLogicTest {
         assertEquals(true, latinIME.onKeyDown(KeyEvent.KEYCODE_B, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_B, 0, 0)))
         assertEquals(1, delayedMessages.count { it.what == 2 }) // MSG_UPDATE_SUGGESTION_STRIP
         handleMessages()
+        assertEquals("ab", text)
+
+        // the emoji hotkeys come before the "Hardware keyboard support" check, as on v4.2
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, false) }
+        pressEmojiChord()
+        assertEquals(2, toggles.size)
         assertEquals("ab", text)
     }
 
