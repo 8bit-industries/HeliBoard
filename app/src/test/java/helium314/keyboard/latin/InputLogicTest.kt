@@ -246,6 +246,24 @@ class InputLogicTest {
         assertEquals("", text)
     }
 
+    @Test fun releasingCtrlWhileHoldingSpaceKeepsThePressConsumed() {
+        val (_, dutch) = enableEnglishAndDutch()
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, repeatCount = 1))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+        assertEquals(dutch, currentSubtype())
+        assertEquals("", text)
+    }
+
+    // an input method without subtypes has one implicit subtype, Android counts it as a keyboard
+    @Test fun theHandOverTakesAKeyboardWithoutSubtypes() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(voiceInput("com.voice"), inputMethod("com.other.keyboard", auxiliary = null))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals("com.other.keyboard/.Ime", ShadowInputMethodService.switchedToInputMethod)
+    }
+
     @Test fun ctrlSpaceWithOneLanguageIsLeftToTheSystem() {
         latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
         val before = currentSubtype()
@@ -969,11 +987,16 @@ class InputLogicTest {
     private fun voiceInput(packageName: String) = inputMethod(packageName, auxiliary = true)
 
     // InputMethodInfo can't be built with subtypes through the public API
-    private fun inputMethod(packageName: String, auxiliary: Boolean): InputMethodInfo {
-        val subtype = InputMethodSubtype.InputMethodSubtypeBuilder().setSubtypeLocale("en").setIsAuxiliary(auxiliary).build()
+    /** With [auxiliary] null the input method has no subtypes. */
+    private fun inputMethod(packageName: String, auxiliary: Boolean?): InputMethodInfo {
         val info = Mockito.mock(InputMethodInfo::class.java)
         Mockito.`when`(info.packageName).thenReturn(packageName)
         Mockito.`when`(info.id).thenReturn("$packageName/.Ime")
+        if (auxiliary == null) {
+            Mockito.`when`(info.subtypeCount).thenReturn(0)
+            return info
+        }
+        val subtype = InputMethodSubtype.InputMethodSubtypeBuilder().setSubtypeLocale("en").setIsAuxiliary(auxiliary).build()
         Mockito.`when`(info.subtypeCount).thenReturn(1)
         Mockito.`when`(info.getSubtypeAt(0)).thenReturn(subtype)
         return info

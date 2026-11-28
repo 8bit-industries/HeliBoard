@@ -77,6 +77,8 @@ public final class KeyboardSwitcher {
     private FrameLayout mStripContainer;
     private ClipboardHistoryView mClipboardHistoryView;
     private FakeToastStack mFakeToasts;
+    /** The last language toast up to API 32, see {@link #showLanguageToast}. */
+    private Toast mLanguageToast;
     private ImageView mBackgroundGatheringIndicator;
     private LatinIME mLatinIME;
     private RichInputMethodManager mRichImm;
@@ -403,7 +405,11 @@ public final class KeyboardSwitcher {
      */
     public void showLanguageToast(final String languageName) {
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
-            showToast(languageName, true);
+            // system toasts queue up, switching quickly would show the old languages one after another
+            if (mLanguageToast != null) mLanguageToast.cancel();
+            mLanguageToast = Toast.makeText(mLatinIME, languageName, Toast.LENGTH_SHORT);
+            mLanguageToast.setGravity(Gravity.CENTER, 0, 0);
+            mLanguageToast.show();
         } else if (mFakeToasts != null) {
             mFakeToasts.showLanguage(languageName, BRIEF_TOAST_MILLIS);
         }
