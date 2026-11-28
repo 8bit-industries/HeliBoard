@@ -1,4 +1,4 @@
-# 👾 8bit keyboard
+# ⌨️ 8bit keyboard
 
 8bit keyboard is a fork of [HeliBoard](https://github.com/HeliBorg/HeliBoard), based on its latest stable release (4.2).
 For the features and documentation of the original keyboard, see HeliBoard's [feature list](https://github.com/HeliBorg/HeliBoard#features) and [wiki](https://github.com/HeliBorg/HeliBoard/wiki).
@@ -7,7 +7,7 @@ For the features and documentation of the original keyboard, see HeliBoard's [fe
 
 ## Contributions
 
-🚧 Coming fixes:
+Fixes in this fork's [releases](https://github.com/8bit-industries/keyboard/releases):
 
 ### ⌨️ [Physical keyboard capabilities](https://github.com/8bit-industries/keyboard/issues/2)
 
@@ -40,6 +40,14 @@ In toolbar-only mode there is no space bar to swipe. A sideways swipe on the sug
 #### 😀 [Emoji view from a physical keyboard](https://github.com/8bit-industries/keyboard/issues/12)
 
 Arrow keys move a selection through the emoji, Enter enters it, Tab switches category and holding Enter opens the skin tones. The emoji key of the Clicks Power Keyboard opens and closes the view.
+
+#### 🔍 [Inline emoji search from a physical keyboard](https://github.com/8bit-industries/keyboard/issues/46)
+
+With "Inline emoji search" on, typing `:` and a name, such as `:shrug`, fills the suggestion bar with emoji. Down selects one, Left and Right move along the bar and Enter enters it in place of `:name`. Holding Enter opens the skin tones.
+
+### 🔠 [Shift-ed letters stay in the word](https://github.com/8bit-industries/keyboard/pull/48)
+
+A letter typed with Shift or Caps Lock on a physical keyboard was not added to the word being typed, so an emoji entered next landed in front of it. The letter now joins the word, as a tapped capital does. This bug is also in HeliBoard itself.
 
 ## License
 
