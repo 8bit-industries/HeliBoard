@@ -28,6 +28,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.inputmethod.CompletionInfo;
+import android.view.inputmethod.CursorAnchorInfo;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InlineSuggestion;
 import android.view.inputmethod.InlineSuggestionsRequest;
@@ -55,6 +56,7 @@ import helium314.keyboard.keyboard.Keyboard;
 import helium314.keyboard.keyboard.KeyboardId;
 import helium314.keyboard.keyboard.KeyboardLayoutSet;
 import helium314.keyboard.keyboard.KeyboardSwitcher;
+import helium314.keyboard.keyboard.LanguageSwitchShortcut;
 import helium314.keyboard.keyboard.MainKeyboardView;
 import helium314.keyboard.latin.SuggestedWords.SuggestedWordInfo;
 import helium314.keyboard.latin.common.ColorType;
@@ -128,6 +130,7 @@ public class LatinIME extends InputMethodService implements
 
     final Settings mSettings;
     public final KeyboardActionListener mKeyboardActionListener;
+    private final LanguageSwitchShortcut mLanguageSwitchShortcut = new LanguageSwitchShortcut(this);
     private int mOriginalNavBarColor = 0;
     private int mOriginalNavBarFlags = 0;
 
@@ -540,7 +543,7 @@ public class LatinIME extends InputMethodService implements
         mSettings = Settings.getInstance();
         mKeyboardSwitcher = KeyboardSwitcher.getInstance();
         mStatsUtilsManager = StatsUtilsManager.getInstance();
-        mKeyboardActionListener = new KeyboardActionListenerImpl(this, mInputLogic);
+        mKeyboardActionListener = new KeyboardActionListenerImpl(this, mInputLogic, mLanguageSwitchShortcut);
         mIsHardwareAcceleratedDrawingEnabled = this.enableHardwareAcceleration();
         Log.i(TAG, "Hardware accelerated drawing: " + mIsHardwareAcceleratedDrawingEnabled);
     }
@@ -705,6 +708,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onDestroy() {
+        mLanguageSwitchShortcut.onDestroy();
         mClipboardHistoryManager.onDestroy();
         mDictionaryFacilitator.closeDictionaries();
         mSettings.onDestroy();
@@ -851,8 +855,19 @@ public class LatinIME extends InputMethodService implements
         onCurrentInputMethodSubtypeChanged(subtype);
     }
 
+    // requested in InputLogic.startInput, tells where the app's text field is
+    @Override
+    public void onUpdateCursorAnchorInfo(final CursorAnchorInfo cursorAnchorInfo) {
+        super.onUpdateCursorAnchorInfo(cursorAnchorInfo);
+        mKeyboardSwitcher.onCursorAnchorInfo(cursorAnchorInfo);
+    }
+
     private void onStartInputInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInput(editorInfo, restarting);
+        if (!restarting) {
+            // a new text field, the position of the previous one is invalid
+            mKeyboardSwitcher.onCursorAnchorInfo(null);
+        }
 
         RichInputMethodSubtype subtypeForApp = editorInfo == null
             ? null :
@@ -1025,6 +1040,7 @@ public class LatinIME extends InputMethodService implements
                 FloatingKeyboardUtils.setFloating(mInputView);
             setNavigationBarColor();
             workaroundForHuaweiStatusBarIssue();
+            mLanguageSwitchShortcut.onWindowShown();
         }
     }
 

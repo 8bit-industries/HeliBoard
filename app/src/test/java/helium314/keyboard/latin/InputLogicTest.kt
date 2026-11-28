@@ -16,6 +16,7 @@ import helium314.keyboard.ShadowInputMethodService.Companion.selectionEnd
 import helium314.keyboard.ShadowInputMethodService.Companion.selectionStart
 import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.event.Event
+import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.MainKeyboardView
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
@@ -40,6 +41,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
 import org.robolectric.util.reflector.Direct
 import org.robolectric.util.reflector.ForType
@@ -122,6 +124,169 @@ class InputLogicTest {
         assertEquals("hell", text)
         assertEquals(1, shiftStateUpdates) // delete requires an immediate shift state update
         handleMessages()
+    }
+
+    // e.g. ctrl+space: such shortcuts are left to the system, and must not crash the keyboard (as dead key with invalid code point)
+    @Test fun hardwareSpaceAndEnterWithoutCharacterAreNotHandled() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hello")
+        listOf(
+            KeyEvent.KEYCODE_SPACE to (KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON),
+            KeyEvent.KEYCODE_ENTER to (KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON),
+            KeyEvent.KEYCODE_SPACE to (KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON),
+        ).forEach { (keyCode, metaState) ->
+            assertEquals(false, latinIME.onKeyDown(keyCode, mockHardwareKeyWithoutCharacter(keyCode, metaState)))
+            handleMessages()
+            assertEquals("hello", text)
+        }
+    }
+
+    @Test fun hardwareSpaceAndEnterWithCharacterAreHandled() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        ShadowInputMethodService.currentImeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION // enter inserts a new line
+        setText("hello")
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE))
+        assertEquals("hello ", text)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_ENTER))
+        assertEquals("hello \n", text)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_ENTER, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON))
+        assertEquals("hello \n\n", text)
+    }
+
+    @Test fun ctrlSpaceWithTwoLanguagesSwitchesLanguageAndConsumesPressAndRelease() {
+        val (english, dutch) = enableEnglishAndDutch()
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(dutch, currentSubtype())
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+
+        // Ctrl may be released before Space
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(english, currentSubtype())
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+        assertEquals("", text)
+    }
+
+    @Test fun shiftCtrlSpaceGoesBackward() {
+        val (english, _) = enableEnglishAndDutch()
+        val german = SubtypeSettings.getResourceSubtypesForLocale("de".constructLocale()).first()
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), german) // de, en-US, nl
+        latinIME.switchToSubtype(english)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL or SHIFT))
+        assertEquals(german, currentSubtype())
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL or SHIFT))
+    }
+
+    @Test fun atTheEndOfTheListCtrlSpaceHandsOverToAnotherKeyboard() {
+        val (english, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals("com.other.keyboard/.Ime", ShadowInputMethodService.switchedToInputMethod)
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+        // the system destroys this keyboard when the switch happens, the walk resumes at the other end
+        latinIME.onDestroy()
+        assertEquals(english, currentSubtype())
+    }
+
+    @Test fun atTheStartOfTheListShiftCtrlSpaceHandsOverToAnotherKeyboard() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL or SHIFT))
+        assertEquals("com.other.keyboard/.Ime", ShadowInputMethodService.switchedToInputMethod)
+        latinIME.onDestroy()
+        assertEquals(dutch, currentSubtype())
+    }
+
+    @Test fun theHandOverSkipsAVoiceInputMethod() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(voiceInput("com.voice"), keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals("com.other.keyboard/.Ime", ShadowInputMethodService.switchedToInputMethod)
+    }
+
+    @Test fun withoutAnotherKeyboardCtrlSpaceWrapsAround() {
+        val (english, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(voiceInput("com.voice"))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(english, currentSubtype())
+        assertEquals(null, ShadowInputMethodService.switchedToInputMethod)
+    }
+
+    // The system may drop the switch request without telling the keyboard. Then this keyboard stays, and its
+    // language must not have changed.
+    @Test fun aHandOverThatDoesNotHappenIsForgottenOnTouchInput() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(dutch)
+        hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL)
+        hardwareKeyUp(KeyEvent.KEYCODE_SPACE)
+        latinIME.mKeyboardActionListener.onPressKey('a'.code, 0, 1, HapticEvent.KEY_PRESS)
+        latinIME.onDestroy()
+        assertEquals(dutch, currentSubtype())
+    }
+
+    @Test fun withALanguageThatIsNotEnabledCtrlSpaceStartsTheWalk() {
+        val (english, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(SubtypeSettings.getResourceSubtypesForLocale("de".constructLocale()).first())
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL or SHIFT))
+        assertEquals(dutch, currentSubtype())
+        latinIME.switchToSubtype(SubtypeSettings.getResourceSubtypesForLocale("de".constructLocale()).first())
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(english, currentSubtype())
+        assertEquals(null, ShadowInputMethodService.switchedToInputMethod)
+    }
+
+    // e.g. the release went to another window
+    @Test fun aLostReleaseOfCtrlSpaceDoesNotSwallowALaterSpaceRelease() {
+        enableEnglishAndDutch()
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(false, latinIME.onKeyDown(KeyEvent.KEYCODE_SPACE, mockHardwareKeyWithoutCharacter(KeyEvent.KEYCODE_SPACE, 0)))
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+    }
+
+    @Test fun aHandOverThatDoesNotHappenDoesNotChangeTheLanguage() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+        assertEquals(dutch, currentSubtype())
+        // still here and typing: the hand-over did not happen, leaving later in another way keeps the language
+        hardwareKeyDown(KeyEvent.KEYCODE_A)
+        latinIME.onDestroy()
+        assertEquals(dutch, currentSubtype())
+    }
+
+    @Test fun withTheShortcutSwitchedOffCtrlSpaceIsLeftToTheSystem() {
+        val (english, _) = enableEnglishAndDutch()
+        latinIME.prefs().edit { putBoolean(Settings.PREF_HARDWARE_LANGUAGE_SWITCH, false) }
+        assertEquals(false, latinIME.onKeyDown(KeyEvent.KEYCODE_SPACE, mockHardwareKeyWithoutCharacter(KeyEvent.KEYCODE_SPACE, CTRL)))
+        handleMessages()
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(english, currentSubtype())
+    }
+
+    @Test fun holdingCtrlSpaceSwitchesOnlyOnce() {
+        val (_, dutch) = enableEnglishAndDutch()
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL, repeatCount = 1))
+        assertEquals(dutch, currentSubtype())
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals("", text)
+    }
+
+    @Test fun ctrlSpaceWithOneLanguageIsLeftToTheSystem() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        val before = currentSubtype()
+        assertEquals(1, SubtypeSettings.getEnabledSubtypes(true).size)
+        assertEquals(false, latinIME.onKeyDown(KeyEvent.KEYCODE_SPACE, mockHardwareKeyWithoutCharacter(KeyEvent.KEYCODE_SPACE, CTRL)))
+        handleMessages()
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(before, currentSubtype())
+        assertEquals(null, ShadowInputMethodService.switchedToInputMethod)
     }
 
     @Test fun delete() {
@@ -766,6 +931,8 @@ class InputLogicTest {
 
         // reset settings
         latinIME.prefs().edit { clear() }
+        SubtypeSettings.reloadEnabledSubtypes(latinIME)
+        enableOtherInputMethods()
 
         setText("") // (re)sets selection and composing word
     }
@@ -799,6 +966,66 @@ class InputLogicTest {
         if (composer.isComposingWord) // if we're not composing any more cursor is always at the end
             assertEquals(oldIsAtEnd, !composer.isCursorFrontOrMiddleOfComposingWord)
         checkConnectionConsistency()
+    }
+
+    private fun hardwareKeyDown(keyCode: Int, metaState: Int = 0, repeatCount: Int = 0): Boolean {
+        val handled = latinIME.onKeyDown(keyCode, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, repeatCount, metaState))
+        handleMessages()
+        return handled
+    }
+
+    private fun hardwareKeyUp(keyCode: Int, metaState: Int = 0): Boolean {
+        val handled = latinIME.onKeyUp(keyCode, KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, metaState))
+        handleMessages()
+        return handled
+    }
+
+    /** Hardware keyboard support on, English (US) and Dutch enabled, in this order, and English selected. */
+    private fun enableEnglishAndDutch(): Pair<InputMethodSubtype, InputMethodSubtype> {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        val english = SubtypeSettings.getResourceSubtypesForLocale("en-US".constructLocale()).first()
+        val dutch = SubtypeSettings.getResourceSubtypesForLocale("nl".constructLocale()).first()
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), english)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), dutch)
+        latinIME.switchToSubtype(english)
+        assertEquals(listOf(english, dutch), SubtypeSettings.getEnabledSubtypes(true))
+        return english to dutch
+    }
+
+    private fun enableOtherInputMethods(vararg inputMethods: InputMethodInfo) {
+        val imm = RichInputMethodManager.getInstance().inputMethodManager
+        Shadow.extract<ShadowInputMethodManager2>(imm).setEnabledInputMethodInfoList(listOf(*inputMethods))
+    }
+
+    private fun keyboard(packageName: String) = inputMethod(packageName, auxiliary = false)
+
+    /** Voice input methods have only auxiliary subtypes. */
+    private fun voiceInput(packageName: String) = inputMethod(packageName, auxiliary = true)
+
+    // InputMethodInfo can't be built with subtypes through the public API
+    private fun inputMethod(packageName: String, auxiliary: Boolean): InputMethodInfo {
+        val subtype = InputMethodSubtype.InputMethodSubtypeBuilder().setSubtypeLocale("en").setIsAuxiliary(auxiliary).build()
+        val info = Mockito.mock(InputMethodInfo::class.java)
+        Mockito.`when`(info.packageName).thenReturn(packageName)
+        Mockito.`when`(info.id).thenReturn("$packageName/.Ime")
+        Mockito.`when`(info.subtypeCount).thenReturn(1)
+        Mockito.`when`(info.getSubtypeAt(0)).thenReturn(subtype)
+        return info
+    }
+
+    private fun currentSubtype() = RichInputMethodManager.getInstance().currentSubtype.rawSubtype
+
+    // Robolectric's key character map returns a character for space and enter even with ctrl or alt pressed,
+    // so a real KeyEvent can't show what a device returns
+    private fun mockHardwareKeyWithoutCharacter(keyCode: Int, metaState: Int): KeyEvent {
+        val event = Mockito.mock(KeyEvent::class.java)
+        Mockito.`when`(event.action).thenReturn(KeyEvent.ACTION_DOWN)
+        Mockito.`when`(event.keyCode).thenReturn(keyCode)
+        Mockito.`when`(event.metaState).thenReturn(metaState)
+        Mockito.`when`(event.isCtrlPressed).thenReturn(metaState and KeyEvent.META_CTRL_ON != 0)
+        Mockito.`when`(event.isAltPressed).thenReturn(metaState and KeyEvent.META_ALT_ON != 0)
+        Mockito.`when`(event.unicodeChar).thenReturn(0)
+        return event
     }
 
     private fun functionalKeyPress(keyCode: Int) {
@@ -882,6 +1109,7 @@ class InputLogicTest {
         // restarting is false, so this is seen as a new text field
         val ei = EditorInfo()
         ei.inputType = currentInputType
+        ei.imeOptions = ShadowInputMethodService.currentImeOptions
         latinIME.mHandler.onStartInput(ei, false)
         latinIME.mHandler.onStartInputView(ei, false)
         handleMessages() // this is important so the composing span is set correctly
@@ -963,6 +1191,8 @@ class InputLogicTest {
 }
 
 private var currentScript = ScriptUtils.SCRIPT_LATIN
+private const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+private const val SHIFT = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
 private val messages = mutableListOf<Message>() // for latinIME / ShadowInputMethodService
 private val delayedMessages = mutableListOf<Message>() // for latinIME / ShadowInputMethodService
 private val keyboardSwitcherEvents = mutableListOf<Event>() // events that reached the software keyboard's layout state

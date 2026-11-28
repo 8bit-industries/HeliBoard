@@ -12,21 +12,19 @@ import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.content.res.Resources;
-import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.AnimationUtils;
+import android.view.inputmethod.CursorAnchorInfo;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodSubtype;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -66,6 +64,8 @@ import helium314.keyboard.latin.utils.ToolbarMode;
 
 public final class KeyboardSwitcher {
     private static final String TAG = KeyboardSwitcher.class.getSimpleName();
+    private static final int BRIEF_TOAST_MILLIS = 2000;
+    private static final int LONG_TOAST_MILLIS = 3500;
 
     private InputView mCurrentInputView;
     private KeyboardWrapperView mKeyboardViewWrapper;
@@ -78,7 +78,7 @@ public final class KeyboardSwitcher {
     private SuggestionStripView mSuggestionStripView;
     private FrameLayout mStripContainer;
     private ClipboardHistoryView mClipboardHistoryView;
-    private TextView mFakeToastView;
+    private FakeToastStack mFakeToasts;
     private ImageView mBackgroundGatheringIndicator;
     private LatinIME mLatinIME;
     private RichInputMethodManager mRichImm;
@@ -410,34 +410,34 @@ public final class KeyboardSwitcher {
             toast.setGravity(Gravity.CENTER, 0, 0);
             toast.show();
         } else {
-            final int toastLength = briefToast ? 2000 : 3500;
-            showFakeToast(text, toastLength);
+            final int toastLength = briefToast ? BRIEF_TOAST_MILLIS : LONG_TOAST_MILLIS;
+            if (mFakeToasts != null) mFakeToasts.show(text, toastLength);
         }
+    }
+
+    /**
+     * Shows the name of the current language, for when nothing else on screen shows it.
+     * From API 33 on this is one pill below the other messages that changes its text in place, see
+     * {@link FakeToastStack#showLanguage}.
+     */
+    public void showLanguageToast(final String languageName) {
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+            showToast(languageName, true);
+        } else if (mFakeToasts != null) {
+            mFakeToasts.showLanguage(languageName, BRIEF_TOAST_MILLIS);
+        }
+    }
+
+    /**
+     * Where the app's text field is, so that messages can avoid covering it.
+     * Null when input starts in a new field, as the last position is then invalid.
+     */
+    public void onCursorAnchorInfo(@Nullable final CursorAnchorInfo info) {
+        if (mFakeToasts != null) mFakeToasts.onCursorAnchorInfo(info);
     }
 
     private static int getSecondaryStripVisibility() {
         return Settings.getValues().isSecondaryStripVisible()? View.VISIBLE : View.GONE;
-    }
-
-    // Displays a toast-like message with the provided text for a specified duration.
-    private void showFakeToast(final String text, final int timeMillis) {
-        if (mFakeToastView.getVisibility() == View.VISIBLE) return;
-
-        final Drawable appIcon = mFakeToastView.getCompoundDrawables()[0];
-        if (appIcon != null) {
-            final int bound = mFakeToastView.getLineHeight();
-            appIcon.setBounds(0, 0, bound, bound);
-            mFakeToastView.setCompoundDrawables(appIcon, null, null, null);
-        }
-        mFakeToastView.setText(text);
-        mFakeToastView.setVisibility(View.VISIBLE);
-        mFakeToastView.bringToFront();
-        mFakeToastView.startAnimation(AnimationUtils.loadAnimation(mLatinIME, R.anim.fade_in));
-
-        mFakeToastView.postDelayed(() -> {
-            mFakeToastView.startAnimation(AnimationUtils.loadAnimation(mLatinIME, R.anim.fade_out));
-            mFakeToastView.setVisibility(View.GONE);
-        }, timeMillis);
     }
 
     public void setBackgroundGatheringIndicator(boolean enabled, boolean hasData, boolean saving) {
@@ -570,7 +570,9 @@ public final class KeyboardSwitcher {
         mMainKeyboardFrame = mCurrentInputView.findViewById(R.id.main_keyboard_frame);
         mEmojiPalettesView = mCurrentInputView.findViewById(R.id.emoji_palettes_view);
         mClipboardHistoryView = mCurrentInputView.findViewById(R.id.clipboard_history_view);
-        mFakeToastView = mCurrentInputView.findViewById(R.id.fakeToast);
+        // messages showing in the old input view are lost; the app reports its text field again (InputLogic.startInput)
+        if (mFakeToasts != null) mFakeToasts.clear();
+        mFakeToasts = new FakeToastStack(mCurrentInputView, mCurrentInputView.findViewById(R.id.fake_toast_stack), mMainKeyboardFrame);
 
         mKeyboardViewWrapper = mCurrentInputView.findViewById(R.id.keyboard_view_wrapper);
         mKeyboardViewWrapper.setKeyboardActionListener(mLatinIME.mKeyboardActionListener);
