@@ -31,6 +31,8 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import helium314.keyboard.event.Event;
 import helium314.keyboard.keyboard.clipboard.ClipboardHistoryView;
@@ -243,7 +245,7 @@ public final class KeyboardSwitcher {
         // @see #getVisibleKeyboardView() and
         // @see LatinIME#onComputeInset(android.inputmethodservice.InputMethodService.Insets)
         mMainKeyboardFrame.setVisibility(visibility);
-        mKeyboardViewWrapper.setVisibility(Settings.getInstance().readShowToolbarOnly() && toggleState == KeyboardSwitchState.OTHER
+        setKeyboardViewWrapperVisibility(Settings.getInstance().readShowToolbarOnly() && toggleState == KeyboardSwitchState.OTHER
                 ? View.GONE : View.VISIBLE);
         mEmojiPalettesView.setVisibility(View.GONE);
         mEmojiPalettesView.stopEmojiPalettes();
@@ -252,6 +254,18 @@ public final class KeyboardSwitcher {
         mSuggestionStripView.setVisibility(stripVisibility);
         mClipboardHistoryView.setVisibility(View.GONE);
         mClipboardHistoryView.stopClipboardHistory();
+    }
+
+    /** Sets the visibility of the keyboard wrapper, and lets the main keyboard frame recompute the space it reserves
+     *  for the system's bottom bar, which depends on it. */
+    private void setKeyboardViewWrapperVisibility(final int visibility) {
+        mKeyboardViewWrapper.setVisibility(visibility);
+        mMainKeyboardFrame.requestApplyInsets();
+    }
+
+    /** Space at the bottom of the main keyboard frame reserved for the system's bottom bar, see {@link #onCreateInputView}. */
+    public int getMainKeyboardFrameBottomPadding() {
+        return mMainKeyboardFrame == null ? 0 : mMainKeyboardFrame.getPaddingBottom();
     }
 
     public void toggleLayout(@NonNull LayoutDirective.Utility layout, int autoCapsFlags, @Nullable RecapitalizeMode recapitalizeMode) {
@@ -573,6 +587,18 @@ public final class KeyboardSwitcher {
         mStripContainer = mCurrentInputView.findViewById(R.id.strip_container);
         mBackgroundGatheringIndicator = mCurrentInputView.findViewById(R.id.backgroundGatheringIndicator);
 
+        // The input method window extends behind the system's bottom bar, and only the views inside the keyboard wrapper
+        // reserve that space (fitsSystemWindows). When only the toolbar is shown, the wrapper is gone and the frame has
+        // to reserve the space, or the toolbar is drawn behind the bar. The insets are not consumed, so the views in the
+        // wrapper still get them.
+        final View keyboardViewWrapper = mKeyboardViewWrapper;
+        ViewCompat.setOnApplyWindowInsetsListener(mMainKeyboardFrame, (view, insets) -> {
+            final boolean reserve = keyboardViewWrapper.getVisibility() == View.GONE && !Settings.getValues().mIsFloatingKeyboard;
+            final int bottom = reserve ? insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom : 0;
+            view.setPadding(view.getPaddingLeft(), view.getPaddingTop(), view.getPaddingRight(), bottom);
+            return insets;
+        });
+
         prefs.registerOnSharedPreferenceChangeListener(mSuggestionStripView);
         prefs.registerOnSharedPreferenceChangeListener(mClipboardHistoryView);
         PointerTracker.switchTo(mKeyboardView);
@@ -651,7 +677,7 @@ public final class KeyboardSwitcher {
             if (DEBUG_ACTION) {
                 Log.d(TAG, "setEmojiKeyboard");
             }
-            mKeyboardViewWrapper.setVisibility(View.VISIBLE);
+            setKeyboardViewWrapperVisibility(View.VISIBLE);
             mMainKeyboardFrame.setVisibility(View.VISIBLE);
             // The visibility of {@link #mKeyboardView} must be aligned with {@link #MainKeyboardFrame}.
             // @see #getVisibleKeyboardView() and
@@ -672,7 +698,7 @@ public final class KeyboardSwitcher {
             if (DEBUG_ACTION) {
                 Log.d(TAG, "setClipboardKeyboard");
             }
-            mKeyboardViewWrapper.setVisibility(View.VISIBLE);
+            setKeyboardViewWrapperVisibility(View.VISIBLE);
             mMainKeyboardFrame.setVisibility(View.VISIBLE);
             // The visibility of {@link #mKeyboardView} must be aligned with {@link #MainKeyboardFrame}.
             // @see #getVisibleKeyboardView() and
