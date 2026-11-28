@@ -1,20 +1,20 @@
-name: HeliBoard
+name: 8bit keyboard
 
 # What a run is called in the list of runs. It is fixed when the run starts,
 # before any job has run, so it can carry the branch but not the version;
 # the version is the headline on the run's own page.
-run-name: HeliBoard ${{ github.head_ref || github.ref_name }}
+run-name: 8bit keyboard ${{ github.head_ref || github.ref_name }}
 
 # The pipeline of this fork. `beta` is the fork's own line and its default
-# branch, based on upstream's latest stable release tag; `main` is left
-# exactly as upstream has it, so this file and the job.*.yaml templates
-# beside it exist on `beta` and on the branches cut from it.
+# branch; `main` is upstream's latest stable release and nothing else, so
+# this file and the job.*.yaml templates beside it exist on `beta` and on
+# the branches cut from it.
 #
 # Every run is given a version first, and the APK is named after it:
 #
-#   merge to beta, or by hand on beta   heliboard-4.2-8bit-beta.3.apk              signed, GitHub Release
-#   by hand on another branch           heliboard-4.2-8bit-<branch>.7.apk          signed, workflow artifact
-#   pull request                        heliboard-4.2-8bit-<branch>.8-unsigned.apk unsigned, workflow artifact
+#   merge to beta, or by hand on beta   8bit-keyboard-4.2-beta.3.apk              signed, GitHub Release
+#   by hand on another branch           8bit-keyboard-4.2-<branch>.7.apk          signed, workflow artifact
+#   pull request                        8bit-keyboard-4.2-<branch>.8-unsigned.apk unsigned, workflow artifact
 #
 # Only `beta` is ever released, under the tag v<version>, and a commit only
 # once. A branch is tried out from its artifact. job.version.yaml has the
@@ -77,7 +77,7 @@ jobs:
       task: assembleRelease
       apk-directory: app/build/outputs/apk/release
       sign: ${{ github.event_name != 'pull_request' }}
-      apk-name: heliboard-${{ needs.version.outputs.version }}
+      apk-name: ${{ needs.version.outputs.apk-name }}
       expected-version-name: ${{ needs.version.outputs.upstream-version }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

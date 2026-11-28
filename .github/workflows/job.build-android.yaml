@@ -34,7 +34,7 @@ on:
       apk-name:
         description: >-
           Name of the APK without `.apk`, and of the workflow artifact it is
-          uploaded as, e.g. heliboard-4.2-8bit-beta.3. An unsigned build
+          uploaded as, e.g. 8bit-keyboard-4.2-beta.3. An unsigned build
           gets `-unsigned` appended, so it is never taken for one that
           installs.
         required: true

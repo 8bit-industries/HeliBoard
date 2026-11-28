@@ -19,6 +19,11 @@
 #
 # The same commit therefore always gets the same version.
 #
+# The APK is named after the application and the same three parts, without
+# the marker, which the application's name already carries:
+#
+#   8bit-keyboard-<upstream>-<branch>.<counter>   e.g. 8bit-keyboard-4.2-beta.3
+#
 # Only `beta` is released, under the tag v<version>. Tags here cannot be
 # moved or deleted, so a commit that is already released is reported as
 # `publish: false` instead of being released twice.
@@ -43,8 +48,11 @@ on:
         description: Tag a release of this run gets, e.g. v4.2-8bit-beta.3.
         value: ${{ jobs.version.outputs.tag }}
       title:
-        description: Title a release of this run gets.
+        description: Title a release of this run gets, e.g. 8bit keyboard 4.2 (beta 3).
         value: ${{ jobs.version.outputs.title }}
+      apk-name:
+        description: Name of this run's APK without `.apk`, e.g. 8bit-keyboard-4.2-beta.3.
+        value: ${{ jobs.version.outputs.apk-name }}
       publish:
         description: >-
           "true" when this run is on `beta`, not a pull request, and its
@@ -64,6 +72,7 @@ jobs:
       upstream-version: ${{ steps.version.outputs.upstream-version }}
       tag: ${{ steps.version.outputs.tag }}
       title: ${{ steps.version.outputs.title }}
+      apk-name: ${{ steps.version.outputs.apk-name }}
       publish: ${{ steps.version.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
@@ -122,7 +131,8 @@ jobs:
 
           version="${upstream}-8bit-${slug}.${counter}"
           tag="v${version}"
-          title="HeliBoard ${upstream} (8bit ${slug} ${counter})"
+          title="8bit keyboard ${upstream} (${slug} ${counter})"
+          apk_name="8bit-keyboard-${upstream}-${slug}.${counter}"
 
           # Only `beta` is released, and a commit only once. A tag that
           # already exists is either this commit, released before, or
@@ -150,12 +160,13 @@ jobs:
             echo "upstream-version=${upstream}"
             echo "tag=${tag}"
             echo "title=${title}"
+            echo "apk-name=${apk_name}"
             echo "publish=${publish}"
           } >> "$GITHUB_OUTPUT"
           # The run's name cannot carry the version, so the run's page does:
           # as an annotation at its top and as the headline of the summary.
-          echo "::notice title=HeliBoard v${version}::${counter} commits on top of ${base}, branch ${branch}, release: ${publish}"
+          echo "::notice title=8bit keyboard v${version}::${counter} commits on top of ${base}, branch ${branch}, release: ${publish}"
           {
-            echo "# HeliBoard v${version}"
+            echo "# 8bit keyboard v${version}"
             echo "${counter} commits on top of \`${base}\`, branch \`${branch}\`, release: \`${publish}\`"
           } >> "$GITHUB_STEP_SUMMARY"
