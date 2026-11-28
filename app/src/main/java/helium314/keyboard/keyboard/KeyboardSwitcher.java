@@ -34,6 +34,7 @@ import androidx.core.view.WindowInsetsCompat;
 
 import helium314.keyboard.event.Event;
 import helium314.keyboard.keyboard.clipboard.ClipboardHistoryView;
+import helium314.keyboard.keyboard.emoji.EmojiKeyNavigation;
 import helium314.keyboard.keyboard.emoji.EmojiPalettesView;
 import helium314.keyboard.keyboard.internal.KeyboardState;
 import helium314.keyboard.keyboard.internal.LayoutDirective;
@@ -493,6 +494,12 @@ public final class KeyboardSwitcher {
 
     public boolean isShowingEmojiPalettes() {
         return mEmojiPalettesView != null && mEmojiPalettesView.isShown();
+    }
+
+    /** Hardware keys for the emoji view, whether it is showing or not. Null until the view exists. */
+    @Nullable
+    public EmojiKeyNavigation getEmojiKeyNavigation() {
+        return mEmojiPalettesView == null ? null : mEmojiPalettesView.getKeyNavigation();
     }
 
     public boolean isShowingClipboardHistory() {

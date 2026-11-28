@@ -19,6 +19,8 @@ import helium314.keyboard.event.Event
 import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.MainKeyboardView
+import helium314.keyboard.keyboard.emoji.EmojiKeyNavigation
+import helium314.keyboard.keyboard.emoji.FakeEmojiGrid
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.ShadowFacilitator2.Companion.lastAddedWord
 import helium314.keyboard.latin.SuggestedWords.SuggestedWordInfo
@@ -301,6 +303,172 @@ class InputLogicTest {
         assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
         assertEquals(before, currentSubtype())
         assertEquals(null, ShadowInputMethodService.switchedToInputMethod)
+    }
+
+    // ------- emoji view and hardware keys ---------
+
+    @Test fun withTheEmojiViewShowingArrowsAndEnterAreTakenOnPressAndRelease() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hello")
+        emojiGrid.shown = true
+        listOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_ENTER).forEach {
+            assertEquals(true, hardwareKeyDown(it), "press of ${KeyEvent.keyCodeToString(it)}")
+            assertEquals(true, hardwareKeyUp(it), "release of ${KeyEvent.keyCodeToString(it)}")
+        }
+        assertEquals(0, emojiGrid.selected)
+        assertEquals(listOf(0), emojiGrid.entered)
+        assertEquals("hello", text)
+        assertEquals(5, cursor)
+    }
+
+    @Test fun withTheEmojiViewHiddenArrowsAndEnterActOnTheTextAsBefore() {
+        val keys = listOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP)
+        fun typeKeys(): List<Any> {
+            setText("hello")
+            val handled = keys.map { hardwareKeyDown(it) to hardwareKeyUp(it) }
+            return listOf(handled, text, cursor)
+        }
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        ShadowInputMethodService.currentImeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION // enter inserts a new line
+        emojiKeyNavigation = null // as before this feature
+        val before = typeKeys()
+        emojiKeyNavigation = EmojiKeyNavigation(emojiGrid)
+        emojiGrid.shown = false
+        assertEquals(before, typeKeys())
+        assertEquals(-1, emojiGrid.selected)
+    }
+
+    @Test fun withoutHardwareKeyboardSupportTheEmojiViewTakesNothing() {
+        setText("hello")
+        emojiGrid.shown = true
+        listOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_ESCAPE).forEach {
+            assertEquals(false, hardwareKeyDown(it))
+            assertEquals(false, hardwareKeyUp(it))
+        }
+        assertEquals(-1, emojiGrid.selected)
+    }
+
+    @Test fun lettersTypeWhileTheEmojiViewIsShowing() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        emojiGrid.shown = true
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_A))
+        assertEquals("a", text)
+    }
+
+    // the Clicks Power Keyboard sends this chord for its emoji key
+    @Test fun theAltKChordTogglesTheEmojiViewOnceAndIsTaken() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hello")
+        pressEmojiChord()
+        assertEquals(listOf(KeyboardSwitcher.KeyboardSwitchState.EMOJI), toggles)
+        assertEquals(true, emojiGrid.shown)
+        assertEquals("hello", text)
+
+        // Alt may be released before K
+        assertEquals(false, hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT))
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_K))
+        assertEquals(2, toggles.size)
+        assertEquals(false, emojiGrid.shown)
+        assertEquals("hello", text)
+    }
+
+    @Test fun aHeldAltKChordTogglesTheEmojiViewOnce() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT, repeatCount = 1))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_K, ALT))
+        hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT)
+        assertEquals(1, toggles.size)
+        assertEquals("", text)
+    }
+
+    @Test fun theAltKChordIsTakenWithCapsLockOrNumLockOn() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        listOf(KeyEvent.META_CAPS_LOCK_ON, KeyEvent.META_NUM_LOCK_ON, KeyEvent.META_SCROLL_LOCK_ON).forEach { lock ->
+            assertEquals(false, hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT or lock))
+            assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT or lock), "press with $lock")
+            assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_K, lock), "release with $lock")
+            assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT, lock))
+        }
+        assertEquals(3, toggles.size)
+        assertEquals("", text)
+    }
+
+    // e.g. the release went to another window
+    @Test fun aLostReleaseOfTheChordDoesNotSwallowALaterRelease() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT))
+        hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K))
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_K))
+        assertEquals("k", text)
+    }
+
+    @Test fun altAloneStillTogglesTheEmojiView() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT)
+        hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT)
+        assertEquals(listOf(KeyboardSwitcher.KeyboardSwitchState.EMOJI), toggles)
+    }
+
+    @Test fun withEmojiForPhysicalKeyboardOffTheChordIsNotTaken() {
+        latinIME.prefs().edit {
+            putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true)
+            putBoolean(Settings.PREF_ENABLE_EMOJI_ALT_PHYSICAL_KEY, false)
+        }
+        hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT)
+        hardwareKeyDown(KeyEvent.KEYCODE_K, ALT)
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_K))
+        hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT)
+        assertEquals(emptyList(), toggles)
+    }
+
+    /**
+     * Three subjects add checks to the same hardware key handling: the language switch, the emoji view and the
+     * suggestion updates. The order of the checks decides which one gets a key, and a merge does not report it.
+     */
+    @Test fun hardwareKeyHandlingOrder() {
+        val (_, dutch) = enableEnglishAndDutch()
+        emojiGrid.shown = true
+
+        // with the emoji view open, Ctrl+Space still switches the language, and arrows still move the selection
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(dutch, currentSubtype())
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(1, emojiGrid.selected)
+        // and a plain letter types and asks for one suggestion bar update
+        assertEquals(true, latinIME.onKeyDown(KeyEvent.KEYCODE_A, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0, 0)))
+        assertEquals(1, delayedMessages.count { it.what == LatinIME.UIHandler.MSG_UPDATE_SUGGESTION_STRIP })
+        handleMessages()
+        assertEquals("a", text)
+
+        // the emoji opening chord closes the view, once
+        pressEmojiChord()
+        assertEquals(listOf(KeyboardSwitcher.KeyboardSwitchState.EMOJI), toggles)
+        assertEquals(false, emojiGrid.shown)
+        assertEquals("a", text)
+
+        // with the view closed too
+        assertEquals(true, latinIME.onKeyDown(KeyEvent.KEYCODE_B, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_B, 0, 0)))
+        assertEquals(1, delayedMessages.count { it.what == LatinIME.UIHandler.MSG_UPDATE_SUGGESTION_STRIP })
+        handleMessages()
+        assertEquals("ab", text)
+
+        // the emoji hotkeys come before the "Hardware keyboard support" check, as on v4.2
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, false) }
+        pressEmojiChord()
+        assertEquals(2, toggles.size)
+        assertEquals("ab", text)
     }
 
     @Test fun delete() {
@@ -942,6 +1110,10 @@ class InputLogicTest {
         lastAddedWord = ""
         keyboardSwitcherEvents.clear()
         shiftStateUpdates = 0
+        toggles.clear()
+        emojiGrid = FakeEmojiGrid()
+        emojiGrid.shown = false
+        emojiKeyNavigation = EmojiKeyNavigation(emojiGrid)
 
         // reset settings
         latinIME.prefs().edit { clear() }
@@ -986,6 +1158,14 @@ class InputLogicTest {
     private fun hardwareKeyPress(keyCode: Int): Boolean {
         latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
         return latinIME.onKeyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+    }
+
+    /** Left Alt + K as the Clicks Power Keyboard sends it: both down with Alt's meta state, released with none. */
+    private fun pressEmojiChord() {
+        assertEquals(false, hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_K))
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT))
     }
 
     private fun hardwareKeyDown(keyCode: Int, metaState: Int = 0, repeatCount: Int = 0): Boolean {
@@ -1218,10 +1398,14 @@ class InputLogicTest {
 private var currentScript = ScriptUtils.SCRIPT_LATIN
 private const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
 private const val SHIFT = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+private const val ALT = KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
 private val messages = mutableListOf<Message>() // for latinIME / ShadowInputMethodService
 private val delayedMessages = mutableListOf<Message>() // for latinIME / ShadowInputMethodService
 private val keyboardSwitcherEvents = mutableListOf<Event>() // events that reached the software keyboard's layout state
 private var shiftStateUpdates = 0 // immediate shift state updates of the software keyboard
+private val toggles = mutableListOf<KeyboardSwitcher.KeyboardSwitchState>() // KeyboardSwitcher.onToggleKeyboard
+private var emojiGrid = FakeEmojiGrid() // the emoji view, toggling emoji shows or hides it
+private var emojiKeyNavigation: EmojiKeyNavigation? = null
 
 // Shadows are handled by Robolectric. @Implementation overrides built-in functionality.
 // This is used for avoiding crashes (LocaleManagerCompat, InputMethodManager, KeyboardSwitcher)
@@ -1256,6 +1440,13 @@ class ShadowKeyboardSwitcher {
     fun setOneHandedModeEnabled(enabled: Boolean, force: Boolean) = Unit
     @Implementation
     fun getCurrentKeyboardScript() = currentScript
+    @Implementation
+    fun getEmojiKeyNavigation() = emojiKeyNavigation
+    @Implementation
+    fun onToggleKeyboard(toggleState: KeyboardSwitcher.KeyboardSwitchState) {
+        toggles.add(toggleState)
+        if (toggleState == KeyboardSwitcher.KeyboardSwitchState.EMOJI) emojiGrid.shown = !emojiGrid.shown
+    }
     @Implementation
     fun onEvent(event: Event, currentAutoCapsState: Int, currentRecapitalizeState: RecapitalizeMode?) {
         keyboardSwitcherEvents.add(event)
