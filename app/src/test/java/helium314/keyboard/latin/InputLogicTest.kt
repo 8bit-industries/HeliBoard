@@ -101,7 +101,7 @@ class InputLogicTest {
             KeyEvent.KEYCODE_ENTER to (KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON),
             KeyEvent.KEYCODE_SPACE to (KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON),
         ).forEach { (keyCode, metaState) ->
-            assertEquals(false, latinIME.onKeyDown(keyCode, hardwareKeyWithoutCharacter(keyCode, metaState)))
+            assertEquals(false, latinIME.onKeyDown(keyCode, mockHardwareKeyWithoutCharacter(keyCode, metaState)))
             handleMessages()
             assertEquals("hello", text)
         }
@@ -802,7 +802,7 @@ class InputLogicTest {
 
     // Robolectric's key character map returns a character for space and enter even with ctrl or alt pressed,
     // so a real KeyEvent can't show what a device returns
-    private fun hardwareKeyWithoutCharacter(keyCode: Int, metaState: Int): KeyEvent {
+    private fun mockHardwareKeyWithoutCharacter(keyCode: Int, metaState: Int): KeyEvent {
         val event = Mockito.mock(KeyEvent::class.java)
         Mockito.`when`(event.action).thenReturn(KeyEvent.ACTION_DOWN)
         Mockito.`when`(event.keyCode).thenReturn(keyCode)
@@ -892,6 +892,7 @@ class InputLogicTest {
         // restarting is false, so this is seen as a new text field
         val ei = EditorInfo()
         ei.inputType = currentInputType
+        ei.imeOptions = ShadowInputMethodService.currentImeOptions
         latinIME.mHandler.onStartInput(ei, false)
         latinIME.mHandler.onStartInputView(ei, false)
         handleMessages() // this is important so the composing span is set correctly
