@@ -603,6 +603,10 @@ language, hence "No language". -->
     <string name="prefs_enable_emoji_alt_physical_key_summary">Physical Alt key shows the emoji palette</string>
     <!-- Title of the setting for enabling hardware keyboard support -->
     <string name="prefs_enable_hardware_keyboard">Hardware keyboard support</string>
+    <!-- Title of the setting for switching the language with Ctrl+Space on a hardware keyboard -->
+    <string name="prefs_hardware_language_switch">Switch language with Ctrl+Space</string>
+    <!-- Description of the setting for switching the language with Ctrl+Space on a hardware keyboard -->
+    <string name="prefs_hardware_language_switch_summary">Shift+Ctrl+Space goes back. After the last language, the next keyboard is selected</string>
     <!-- Title of the button to revert to the default value of the device in the settings dialog. Preferably 10 characters or less. -->
     <string name="button_default">Default</string>
     <!-- Title of the setup wizard welcome screen. %s is the application name. -->

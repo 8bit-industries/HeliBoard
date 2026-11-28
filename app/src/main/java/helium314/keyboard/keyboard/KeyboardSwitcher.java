@@ -64,6 +64,8 @@ import helium314.keyboard.latin.utils.ToolbarMode;
 
 public final class KeyboardSwitcher {
     private static final String TAG = KeyboardSwitcher.class.getSimpleName();
+    private static final int BRIEF_TOAST_MILLIS = 2000;
+    private static final int LONG_TOAST_MILLIS = 3500;
 
     private InputView mCurrentInputView;
     private KeyboardWrapperView mKeyboardViewWrapper;
@@ -77,6 +79,8 @@ public final class KeyboardSwitcher {
     private FrameLayout mStripContainer;
     private ClipboardHistoryView mClipboardHistoryView;
     private FakeToastStack mFakeToasts;
+    /** The last language toast up to API 32, see {@link #showLanguageToast}. */
+    private Toast mLanguageToast;
     private ImageView mBackgroundGatheringIndicator;
     private LatinIME mLatinIME;
     private RichInputMethodManager mRichImm;
@@ -408,8 +412,25 @@ public final class KeyboardSwitcher {
             toast.setGravity(Gravity.CENTER, 0, 0);
             toast.show();
         } else {
-            final int toastLength = briefToast ? 2000 : 3500;
+            final int toastLength = briefToast ? BRIEF_TOAST_MILLIS : LONG_TOAST_MILLIS;
             if (mFakeToasts != null) mFakeToasts.show(text, toastLength);
+        }
+    }
+
+    /**
+     * Shows the name of the current language, for when nothing else on screen shows it.
+     * From API 33 on this is one pill below the other messages that changes its text in place, see
+     * {@link FakeToastStack#showLanguage}.
+     */
+    public void showLanguageToast(final String languageName) {
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+            // system toasts queue up, switching quickly would show the old languages one after another
+            if (mLanguageToast != null) mLanguageToast.cancel();
+            mLanguageToast = Toast.makeText(mLatinIME, languageName, Toast.LENGTH_SHORT);
+            mLanguageToast.setGravity(Gravity.CENTER, 0, 0);
+            mLanguageToast.show();
+        } else if (mFakeToasts != null) {
+            mFakeToasts.showLanguage(languageName, BRIEF_TOAST_MILLIS);
         }
     }
 

@@ -26,6 +26,7 @@ import helium314.keyboard.latin.common.StringUtils
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowInputMethodManager
+import org.robolectric.shadows.ShadowService
 import java.util.*
 
 @Implements(LocaleManagerCompat::class)
@@ -124,7 +125,7 @@ class ShadowDictionaryFacilitatorImpl {
 
 // could also extend LatinIME, it's not final anyway
 @Implements(InputMethodService::class)
-class ShadowInputMethodService {
+class ShadowInputMethodService : ShadowService() {
     companion object {
         var batchEdit = 0
         var text = ""
@@ -134,6 +135,8 @@ class ShadowInputMethodService {
         var composingEnd = -1
         var currentInputType = InputType.TYPE_CLASS_TEXT
         var currentImeOptions = EditorInfo.IME_NULL
+        /** The input method this keyboard last asked the system to switch to. */
+        var switchedToInputMethod: String? = null
 
         // convenience for access
         val textBeforeCursor get() = text.substring(0, selectionStart)
@@ -154,7 +157,13 @@ class ShadowInputMethodService {
             composingEnd = -1
             currentInputType = InputType.TYPE_CLASS_TEXT
             currentImeOptions = EditorInfo.IME_NULL
+            switchedToInputMethod = null
         }
+    }
+
+    @Implementation
+    fun switchInputMethod(id: String) {
+        switchedToInputMethod = id
     }
 
     @Implementation
