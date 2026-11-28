@@ -4,6 +4,7 @@ package helium314.keyboard.latin
 import android.os.Handler
 import android.os.Message
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.inputmethod.*
 import androidx.core.content.edit
 import helium314.keyboard.ShadowInputMethodManager2
@@ -89,6 +90,33 @@ class InputLogicTest {
         assertEquals("c", composingText)
         latinIME.mHandler.onFinishInput()
         assertEquals("", composingText)
+    }
+
+    // e.g. ctrl+space: such shortcuts are left to the system, and must not crash the keyboard (as dead key with invalid code point)
+    @Test fun hardwareSpaceAndEnterWithoutCharacterAreNotHandled() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hello")
+        listOf(
+            KeyEvent.KEYCODE_SPACE to (KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON),
+            KeyEvent.KEYCODE_ENTER to (KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON),
+            KeyEvent.KEYCODE_SPACE to (KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON),
+        ).forEach { (keyCode, metaState) ->
+            assertEquals(false, latinIME.onKeyDown(keyCode, hardwareKeyWithoutCharacter(keyCode, metaState)))
+            handleMessages()
+            assertEquals("hello", text)
+        }
+    }
+
+    @Test fun hardwareSpaceAndEnterWithCharacterAreHandled() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        ShadowInputMethodService.currentImeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION // enter inserts a new line
+        setText("hello")
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE))
+        assertEquals("hello ", text)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_ENTER))
+        assertEquals("hello \n", text)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_ENTER, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON))
+        assertEquals("hello \n\n", text)
     }
 
     @Test fun delete() {
@@ -764,6 +792,23 @@ class InputLogicTest {
         if (composer.isComposingWord) // if we're not composing any more cursor is always at the end
             assertEquals(oldIsAtEnd, !composer.isCursorFrontOrMiddleOfComposingWord)
         checkConnectionConsistency()
+    }
+
+    private fun hardwareKeyDown(keyCode: Int, metaState: Int = 0): Boolean {
+        val handled = latinIME.onKeyDown(keyCode, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState))
+        handleMessages()
+        return handled
+    }
+
+    // Robolectric's key character map returns a character for space and enter even with ctrl or alt pressed,
+    // so a real KeyEvent can't show what a device returns
+    private fun hardwareKeyWithoutCharacter(keyCode: Int, metaState: Int): KeyEvent {
+        val event = Mockito.mock(KeyEvent::class.java)
+        Mockito.`when`(event.action).thenReturn(KeyEvent.ACTION_DOWN)
+        Mockito.`when`(event.keyCode).thenReturn(keyCode)
+        Mockito.`when`(event.metaState).thenReturn(metaState)
+        Mockito.`when`(event.unicodeChar).thenReturn(0)
+        return event
     }
 
     private fun functionalKeyPress(keyCode: Int) {
