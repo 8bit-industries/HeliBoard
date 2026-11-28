@@ -21,8 +21,10 @@ import helium314.keyboard.latin.R
  * and at most [MAX_MESSAGES] are shown: a further one removes the oldest.
  *
  * The stack starts just above [keyboardFrame], which is only the toolbar in toolbar-only mode. [stack] is laid out at
- * the bottom of [inputView], its parent, and is moved up with a translation only, so it never changes the size of
- * the input view.
+ * the bottom of [inputView], its parent, and is moved up with a translation only. While the input view fills the
+ * window, the stack therefore never changes its size. A floating keyboard, and the fullscreen mode, give the input
+ * view only the height of its content: there the stack is kept inside the input view, over the keys, and a stack
+ * taller than the keyboard makes the input view taller.
  */
 class FakeToastStack(private val inputView: View, private val stack: ViewGroup, private val keyboardFrame: View) {
     /** Top of the app's text field on the screen, null if not known. */
