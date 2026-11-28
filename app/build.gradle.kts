@@ -1,4 +1,5 @@
 import com.android.build.api.variant.ApplicationVariant
+import com.android.build.api.variant.ResValue
 
 plugins {
     id("com.android.application")
@@ -10,7 +11,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "helium314.keyboard"
+        applicationId = "ebi.industries.keyboard"
         minSdk = 21
         targetSdk = 37
         versionCode = 4201
@@ -56,6 +57,11 @@ android {
         }
 
         androidComponents.onVariants { variant: ApplicationVariant ->
+            // an authority must be unique on the device, so it comes from the application id of the variant
+            variant.resValues.put(variant.makeResValueKey("string", "clipboard_provider_authority"),
+                variant.applicationId.map { ResValue("$it.clipprovider") })
+            variant.resValues.put(variant.makeResValueKey("string", "gesture_data_provider_authority"),
+                variant.applicationId.map { ResValue("$it.provider") })
             if (variant.buildType == "debug") {
                 // got a little too big for GitHub after some dependency upgrades, so we remove the largest dictionary
                 variant.androidResources.ignoreAssetsPatterns = listOf("main_ro.dict")
@@ -76,6 +82,7 @@ android {
         viewBinding = true
         buildConfig = true
         compose = true
+        resValues = true
     }
 
     externalNativeBuild {
