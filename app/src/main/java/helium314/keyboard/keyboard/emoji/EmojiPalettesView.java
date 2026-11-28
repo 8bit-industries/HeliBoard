@@ -97,6 +97,14 @@ public final class EmojiPalettesView extends LinearLayout
                         updateState(recyclerView, categoryId);
                     }
                 }
+
+                @Override
+                public void onPageScrollStateChanged(int state) {
+                    if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                        // the category's pages are laid out now
+                        mKeyNavigation.onCategoryShown();
+                    }
+                }
             });
         }
 
@@ -546,13 +554,15 @@ public final class EmojiPalettesView extends LinearLayout
         @Override
         public int firstVisibleCell() {
             final RecyclerView list = getCurrentPageList();
-            int firstPage = 0;
+            // not laid out yet: the page the list is scrolled to when it is
+            int firstPage = mEmojiCategory.getCurrentCategoryPageId();
             if (list != null && list.getLayoutManager() instanceof LinearLayoutManager layoutManager) {
                 final int completelyVisible = layoutManager.findFirstCompletelyVisibleItemPosition();
                 firstPage = Math.max(0, completelyVisible >= 0 ? completelyVisible : layoutManager.findFirstVisibleItemPosition());
             }
             int cell = 0;
-            for (int page = 0; page < Math.min(firstPage, getPageCount()); page++) {
+            if (firstPage >= getPageCount()) firstPage = 0;
+            for (int page = 0; page < firstPage; page++) {
                 cell += getPage(page).getSortedKeys().size();
             }
             return cell;

@@ -120,6 +120,34 @@ class EmojiKeyNavigationTest {
         assertEquals(listOf(1, -1), grid.categoryChanges)
     }
 
+    // the new category is laid out only once the pager settled, then its first visible emoji is known
+    @Test fun afterTabTheSelectionMovesToTheFirstVisibleEmojiOnceTheCategoryIsShown() {
+        press(KeyEvent.KEYCODE_TAB)
+        assertEquals(0, grid.selected)
+        grid.firstVisible = 4
+        navigation.onCategoryShown()
+        assertEquals(4, grid.selected)
+        grid.firstVisible = 8
+        navigation.onCategoryShown() // e.g. swiped by touch: the selection stays
+        assertEquals(4, grid.selected)
+    }
+
+    @Test fun aSelectionMovedBeforeTheCategoryIsShownStays() {
+        press(KeyEvent.KEYCODE_TAB)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        grid.firstVisible = 4
+        navigation.onCategoryShown()
+        assertEquals(1, grid.selected)
+    }
+
+    // e.g. the release went to another window
+    @Test fun aLostReleaseDoesNotSwallowALaterRelease() {
+        down(KeyEvent.KEYCODE_DPAD_RIGHT)
+        grid.shown = false
+        assertEquals(false, down(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(false, up(KeyEvent.KEYCODE_DPAD_RIGHT))
+    }
+
     @Test fun aHeldTabChangesTheCategoryOnce() {
         down(KeyEvent.KEYCODE_TAB)
         down(KeyEvent.KEYCODE_TAB, repeatCount = 1)

@@ -373,6 +373,17 @@ class InputLogicTest {
         assertEquals("", text)
     }
 
+    // e.g. the release went to another window
+    @Test fun aLostReleaseOfTheChordDoesNotSwallowALaterRelease() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT))
+        hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K))
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_K))
+        assertEquals("k", text)
+    }
+
     @Test fun altAloneStillTogglesTheEmojiView() {
         latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
         hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT)
@@ -409,18 +420,23 @@ class InputLogicTest {
         assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT))
         assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_DPAD_RIGHT))
         assertEquals(1, emojiGrid.selected)
+        // and a plain letter types and asks for one suggestion bar update
+        assertEquals(true, latinIME.onKeyDown(KeyEvent.KEYCODE_A, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0, 0)))
+        assertEquals(1, delayedMessages.count { it.what == 2 }) // MSG_UPDATE_SUGGESTION_STRIP
+        handleMessages()
+        assertEquals("a", text)
 
         // the emoji opening chord closes the view, once
         pressEmojiChord()
         assertEquals(listOf(KeyboardSwitcher.KeyboardSwitchState.EMOJI), toggles)
         assertEquals(false, emojiGrid.shown)
-        assertEquals("", text)
+        assertEquals("a", text)
 
-        // a plain letter types and asks for one suggestion bar update
-        assertEquals(true, latinIME.onKeyDown(KeyEvent.KEYCODE_A, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0, 0)))
+        // with the view closed too
+        assertEquals(true, latinIME.onKeyDown(KeyEvent.KEYCODE_B, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_B, 0, 0)))
         assertEquals(1, delayedMessages.count { it.what == 2 }) // MSG_UPDATE_SUGGESTION_STRIP
         handleMessages()
-        assertEquals("a", text)
+        assertEquals("ab", text)
     }
 
     @Test fun delete() {

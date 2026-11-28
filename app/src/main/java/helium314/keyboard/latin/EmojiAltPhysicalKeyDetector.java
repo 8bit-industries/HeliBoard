@@ -55,6 +55,10 @@ public final class EmojiAltPhysicalKeyDetector {
                 Log.d(TAG, "EmojiHotKeys.onKeyDown() - " + mName + " - considering " + keyEvent);
             }
 
+            if (keyEvent.getKeyCode() == mTakenKeyCode && keyEvent.getRepeatCount() == 0) {
+                // a new press: the release of the chord was lost, e.g. it went to another window
+                mTakenKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+            }
             final Pair<Integer, Integer> key =
                     Pair.create(keyEvent.getKeyCode(), keyEvent.getMetaState());
             if (mKeySet.contains(key) && !KeyEvent.isModifierKey(keyEvent.getKeyCode())) {

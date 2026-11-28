@@ -22,7 +22,7 @@ class EmojiKeyNavigation(private val grid: Grid) {
         fun currentCategory(): Int
         /** Positions of the emoji of the shown category, all its pages. */
         fun cells(): List<Cell>
-        /** The first emoji of the shown category that is on screen. */
+        /** The first emoji of the shown category that is on screen, or will be once the category is laid out. */
         fun firstVisibleCell(): Int
         /** Shows the selection on that emoji and scrolls it on screen, -1 removes the selection. */
         fun select(cell: Int)
@@ -53,9 +53,17 @@ class EmojiKeyNavigation(private val grid: Grid) {
     private var variant = -1
     /** Enter is down on the selected emoji, and has not opened its variants */
     private var enterPending = false
+    /** Tab changed the category, its first visible emoji is known once it is shown */
+    private var selectWhenShown = false
     private val longPress = Runnable { onLongPress() }
 
     /** Called when the view is shown. @param showSelection whether to show the selection right away */
+    /** Called when the pager settled on a category, its pages are laid out then. */
+    fun onCategoryShown() {
+        if (selectWhenShown) selectFirstVisible()
+        selectWhenShown = false
+    }
+
     fun onViewStarted(showSelection: Boolean) {
         reset()
         if (showSelection) selectFirstVisible()
@@ -65,6 +73,7 @@ class EmojiKeyNavigation(private val grid: Grid) {
     fun reset() {
         grid.removeCallbacks(longPress)
         enterPending = false
+        selectWhenShown = false
         if (variant != -1) grid.closeVariants()
         variant = -1
         if (selected != -1) grid.select(-1)
@@ -73,6 +82,8 @@ class EmojiKeyNavigation(private val grid: Grid) {
     }
 
     fun onKeyDown(event: KeyEvent): Boolean {
+        // a new press: an earlier release of this key was lost, e.g. it went to another window
+        if (event.repeatCount == 0) keysDown.remove(event.keyCode)
         if (!grid.isShown()) return false
         if (!isTaken(event)) {
             if (isShowingVariants()) closeVariants()
@@ -103,6 +114,7 @@ class EmojiKeyNavigation(private val grid: Grid) {
             KeyEvent.KEYCODE_TAB -> {
                 grid.showCategory(if (event.isShiftPressed) -1 else 1)
                 selectFirstVisible()
+                selectWhenShown = true
             }
             else -> if (!hasSelection()) selectFirstVisible() // the first key only shows where the selection is
                 else if (direction != null) {
@@ -146,6 +158,7 @@ class EmojiKeyNavigation(private val grid: Grid) {
 
     private fun select(cell: Int) {
         enterPending = false
+        selectWhenShown = false
         category = grid.currentCategory()
         selected = cell
         grid.select(cell)
