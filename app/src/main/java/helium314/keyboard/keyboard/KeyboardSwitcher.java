@@ -259,6 +259,7 @@ public final class KeyboardSwitcher {
     /** Sets the visibility of the keyboard wrapper, and lets the main keyboard frame recompute the space it reserves
      *  for the system's bottom bar, which depends on it. */
     private void setKeyboardViewWrapperVisibility(final int visibility) {
+        if (mKeyboardViewWrapper.getVisibility() == visibility) return;
         mKeyboardViewWrapper.setVisibility(visibility);
         mMainKeyboardFrame.requestApplyInsets();
     }
@@ -771,6 +772,8 @@ public final class KeyboardSwitcher {
                 SettingsKt.setFloatingKeyboardEnabled(mThemeContext, enabled);
             if (enabled) FloatingKeyboardUtils.setFloating(mCurrentInputView);
             else FloatingKeyboardUtils.disableFloating(mCurrentInputView);
+            // the space reserved for the system's bottom bar in toolbar-only mode depends on floating
+            if (mMainKeyboardFrame != null) mMainKeyboardFrame.requestApplyInsets();
             setBackgroundGatheringIndicatorPosition();
         }
 
