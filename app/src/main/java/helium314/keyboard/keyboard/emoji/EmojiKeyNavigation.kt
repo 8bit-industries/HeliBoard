@@ -14,7 +14,14 @@ import helium314.keyboard.keyboard.emoji.EmojiGrid.Direction
  * Only these keys are taken, and only without Ctrl, Alt or Meta; everything else, e.g. letters, goes on to the app.
  * The release of every taken key is taken too, also when the view closed in between.
  */
-class EmojiKeyNavigation(private val grid: Grid) {
+class EmojiKeyNavigation @JvmOverloads constructor(private val grid: Grid, private val surface: Surface = Surface.EMOJI_VIEW) {
+    /** Where the emoji are. */
+    enum class Surface {
+        EMOJI_VIEW,
+        /** The inline emoji search results in the suggestion strip. */
+        SUGGESTION_STRIP,
+    }
+
     /** The emoji view, as seen by the navigation. Cells and variants are referred to by their index. */
     interface Grid {
         fun isShown(): Boolean
@@ -86,7 +93,9 @@ class EmojiKeyNavigation(private val grid: Grid) {
         if (event.repeatCount == 0) keysDown.remove(event.keyCode)
         if (!grid.isShown()) return false
         if (!isTaken(event)) {
-            if (isShowingVariants()) closeVariants()
+            // in the strip the key changes the text, and so the search results
+            if (surface == Surface.SUGGESTION_STRIP) reset()
+            else if (isShowingVariants()) closeVariants()
             return false
         }
         keysDown.add(event.keyCode)
@@ -104,9 +113,15 @@ class EmojiKeyNavigation(private val grid: Grid) {
                 isEnter(event.keyCode) -> {
                     grid.enterVariant(variant)
                     variant = -1
+                    if (surface == Surface.SUGGESTION_STRIP) reset() // the variant replaced the search
                 }
                 event.keyCode == KeyEvent.KEYCODE_ESCAPE -> closeVariants()
             }
+            return true
+        }
+        if (surface == Surface.SUGGESTION_STRIP
+            && (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_ESCAPE)) {
+            reset() // the strip is one row, up leaves it, and escape leaves it without closing anything
             return true
         }
         when (event.keyCode) {
@@ -135,7 +150,10 @@ class EmojiKeyNavigation(private val grid: Grid) {
             grid.removeCallbacks(longPress)
             if (enterPending) {
                 enterPending = false
-                if (hasSelection()) grid.enter(selected)
+                if (hasSelection()) {
+                    grid.enter(selected)
+                    if (surface == Surface.SUGGESTION_STRIP) reset() // the emoji replaced the search
+                }
             }
         }
         return true
@@ -176,6 +194,9 @@ class EmojiKeyNavigation(private val grid: Grid) {
 
     private fun isTaken(event: KeyEvent): Boolean {
         if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
+        // in the strip a plain Down enters the selection, until then the other keys act on the text
+        if (surface == Surface.SUGGESTION_STRIP && !hasSelection())
+            return event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && !event.isShiftPressed
         return direction(event.keyCode) != null || isEnter(event.keyCode)
             || event.keyCode == KeyEvent.KEYCODE_TAB || event.keyCode == KeyEvent.KEYCODE_ESCAPE
     }
