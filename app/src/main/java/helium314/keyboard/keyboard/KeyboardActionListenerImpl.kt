@@ -100,12 +100,7 @@ class KeyboardActionListenerImpl(
         }
 
         if (event.isHandled) {
-            inputLogic.onCodeInput(
-                settings.current, event,
-                keyboardSwitcher.getKeyboardCapsMode(), // TODO: this is not necessarily correct for a hardware keyboard right now
-                keyboardSwitcher.getCurrentKeyboardScript(),
-                latinIME.mHandler
-            )
+            latinIME.onHardwareEvent(event)
             return true
         }
         return false
