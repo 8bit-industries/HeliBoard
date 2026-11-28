@@ -13,8 +13,15 @@ import helium314.keyboard.keyboard.emoji.EmojiGrid.Direction
  * The keyboard window never takes input focus, so the selection is state of its own, drawn by the [Grid].
  * Only these keys are taken, and only without Ctrl, Alt or Meta; everything else, e.g. letters, goes on to the app.
  * The release of every taken key is taken too, also when the view closed in between.
+ *
+ * On the inline emoji search results in the suggestion strip ([Surface.SUGGESTION_STRIP]) the keys act on the text
+ * until a plain Down selects the first emoji. Then Left and Right move along the strip, Enter and a held Enter work as
+ * in the view, and Up or Escape leave the selection. Any other key drops the selection and goes on to the app.
  */
-class EmojiKeyNavigation @JvmOverloads constructor(private val grid: Grid, private val surface: Surface = Surface.EMOJI_VIEW) {
+class EmojiKeyNavigation @JvmOverloads constructor(
+    private val grid: Grid,
+    private val surface: Surface = Surface.EMOJI_VIEW,
+) {
     /** Where the emoji are. */
     enum class Surface {
         EMOJI_VIEW,
@@ -22,11 +29,14 @@ class EmojiKeyNavigation @JvmOverloads constructor(private val grid: Grid, priva
         SUGGESTION_STRIP,
     }
 
-    /** The emoji view, as seen by the navigation. Cells and variants are referred to by their index. */
+    /**
+     * The emoji view, as seen by the navigation. Cells and variants are referred to by their index.
+     * The suggestion strip has no categories and is not closed by the navigation, it needs no category methods.
+     */
     interface Grid {
         fun isShown(): Boolean
         /** Identifies the shown category. A selection made in another category is not used. */
-        fun currentCategory(): Int
+        fun currentCategory(): Int = 0
         /** Positions of the emoji of the shown category, all its pages. */
         fun cells(): List<Cell>
         /** The first emoji of the shown category that is on screen, or will be once the category is laid out. */
@@ -36,9 +46,9 @@ class EmojiKeyNavigation @JvmOverloads constructor(private val grid: Grid, priva
         /** Enters the emoji, as a touch does. */
         fun enter(cell: Int)
         /** Shows the next (1) or previous (-1) category, wrapping around. */
-        fun showCategory(offset: Int)
+        fun showCategory(offset: Int) = Unit
         /** Closes the emoji view. */
-        fun close()
+        fun close() = Unit
         /** Opens the variants of the emoji, as a long press does. @return the selected variant, -1 if it has none */
         fun openVariants(cell: Int): Int
         /** Positions of the variants that are showing. */

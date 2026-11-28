@@ -429,6 +429,21 @@ class InputLogicTest {
         assertEquals(emptyList(), toggles)
     }
 
+    // ------- inline emoji search results and hardware keys ---------
+
+    @Test fun withInlineEmojiResultsDownSelectsLeftAndRightMoveAndEnterEntersAllTakenOnPressAndRelease() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hi :shrug")
+        stripEmoji.shown = true
+        listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_ENTER).forEach {
+            assertEquals(true, hardwareKeyDown(it), "press of ${KeyEvent.keyCodeToString(it)}")
+            assertEquals(true, hardwareKeyUp(it), "release of ${KeyEvent.keyCodeToString(it)}")
+        }
+        assertEquals(listOf(1), stripEmoji.entered)
+        assertEquals("hi :shrug", text)
+    }
+
     /**
      * Three subjects add checks to the same hardware key handling: the language switch, the emoji view and the
      * suggestion updates. The order of the checks decides which one gets a key, and a merge does not report it.
@@ -1114,6 +1129,9 @@ class InputLogicTest {
         emojiGrid = FakeEmojiGrid()
         emojiGrid.shown = false
         emojiKeyNavigation = EmojiKeyNavigation(emojiGrid)
+        stripEmoji = FakeEmojiGrid.strip(3)
+        stripEmoji.shown = false
+        stripKeyNavigation = EmojiKeyNavigation(stripEmoji, EmojiKeyNavigation.Surface.SUGGESTION_STRIP)
 
         // reset settings
         latinIME.prefs().edit { clear() }
@@ -1406,6 +1424,8 @@ private var shiftStateUpdates = 0 // immediate shift state updates of the softwa
 private val toggles = mutableListOf<KeyboardSwitcher.KeyboardSwitchState>() // KeyboardSwitcher.onToggleKeyboard
 private var emojiGrid = FakeEmojiGrid() // the emoji view, toggling emoji shows or hides it
 private var emojiKeyNavigation: EmojiKeyNavigation? = null
+private var stripEmoji = FakeEmojiGrid.strip(3) // inline emoji search results in the suggestion strip, shown or not
+private var stripKeyNavigation: EmojiKeyNavigation? = null
 
 // Shadows are handled by Robolectric. @Implementation overrides built-in functionality.
 // This is used for avoiding crashes (LocaleManagerCompat, InputMethodManager, KeyboardSwitcher)
@@ -1442,6 +1462,8 @@ class ShadowKeyboardSwitcher {
     fun getCurrentKeyboardScript() = currentScript
     @Implementation
     fun getEmojiKeyNavigation() = emojiKeyNavigation
+    @Implementation
+    fun getSuggestionStripKeyNavigation() = stripKeyNavigation
     @Implementation
     fun onToggleKeyboard(toggleState: KeyboardSwitcher.KeyboardSwitchState) {
         toggles.add(toggleState)
