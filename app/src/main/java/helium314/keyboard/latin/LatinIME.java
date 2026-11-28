@@ -1439,6 +1439,19 @@ public class LatinIME extends InputMethodService implements
         mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
     }
 
+    /**
+     * Like {@link #onEvent(Event)}, but for an event decoded from a hardware key. It updates suggestions
+     * and shift state like any other input, but does not pass the event to the software keyboard's
+     * layout state, which a hardware key must not drive.
+     */
+    public void onHardwareEvent(@NonNull final Event event) {
+        final InputTransaction completeInputTransaction =
+                mInputLogic.onCodeInput(mSettings.getCurrent(), event,
+                        mKeyboardSwitcher.getKeyboardCapsMode(), // TODO: this is not necessarily correct for a hardware keyboard right now
+                        mKeyboardSwitcher.getCurrentKeyboardScript(), mHandler);
+        updateStateAfterInputTransaction(completeInputTransaction);
+    }
+
     public void onTextInput(@Nullable String rawText) {
         if (rawText == null) return;
         // TODO: have the keyboard pass the correct key code when we need it.

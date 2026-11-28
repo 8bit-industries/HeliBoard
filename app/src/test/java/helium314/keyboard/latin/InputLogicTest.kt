@@ -4,6 +4,7 @@ package helium314.keyboard.latin
 import android.os.Handler
 import android.os.Message
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.inputmethod.*
 import androidx.core.content.edit
 import helium314.keyboard.ShadowInputMethodManager2
@@ -26,6 +27,7 @@ import helium314.keyboard.latin.common.StringUtils
 import helium314.keyboard.latin.inputlogic.InputLogic
 import helium314.keyboard.latin.inputlogic.SpaceState
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.RecapitalizeMode
 import helium314.keyboard.latin.utils.ScriptUtils
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.getTimestampFormatter
@@ -37,7 +39,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.ShadowLog
+import org.robolectric.util.reflector.Direct
+import org.robolectric.util.reflector.ForType
+import org.robolectric.util.reflector.Reflector.reflector
 import java.util.*
 import kotlin.math.min
 import kotlin.streams.asSequence
@@ -89,6 +95,23 @@ class InputLogicTest {
         assertEquals("c", composingText)
         latinIME.mHandler.onFinishInput()
         assertEquals("", composingText)
+    }
+
+    @Test fun hardwareKeyRequestsOneSuggestionStripUpdate() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        val handled = latinIME.onKeyDown(KeyEvent.KEYCODE_C, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C))
+        assertEquals(true, handled)
+        assertEquals("c", composingText)
+        assertEquals(1, delayedMessages.count { it.what == 2 }) // MSG_UPDATE_SUGGESTION_STRIP
+        handleMessages()
+    }
+
+    @Test fun hardwareKeyDoesNotReachSoftwareKeyboardLayoutState() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        latinIME.onKeyDown(KeyEvent.KEYCODE_C, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C))
+        handleMessages()
+        assertEquals("c", composingText)
+        assertEquals(0, keyboardSwitcherEvents.size)
     }
 
     @Test fun delete() {
@@ -728,6 +751,7 @@ class InputLogicTest {
         currentScript = ScriptUtils.SCRIPT_LATIN
         ShadowInputMethodService.reset()
         lastAddedWord = ""
+        keyboardSwitcherEvents.clear()
 
         // reset settings
         latinIME.prefs().edit { clear() }
@@ -930,6 +954,7 @@ class InputLogicTest {
 private var currentScript = ScriptUtils.SCRIPT_LATIN
 private val messages = mutableListOf<Message>() // for latinIME / ShadowInputMethodService
 private val delayedMessages = mutableListOf<Message>() // for latinIME / ShadowInputMethodService
+private val keyboardSwitcherEvents = mutableListOf<Event>() // events that reached the software keyboard's layout state
 
 // Shadows are handled by Robolectric. @Implementation overrides built-in functionality.
 // This is used for avoiding crashes (LocaleManagerCompat, InputMethodManager, KeyboardSwitcher)
@@ -951,6 +976,8 @@ class ShadowHandler {
 
 @Implements(KeyboardSwitcher::class)
 class ShadowKeyboardSwitcher {
+    @RealObject
+    private lateinit var realKeyboardSwitcher: KeyboardSwitcher
     @Implementation
     // basically only needed for null check
     fun getMainKeyboardView(): MainKeyboardView = Mockito.mock(MainKeyboardView::class.java)
@@ -962,6 +989,18 @@ class ShadowKeyboardSwitcher {
     fun setOneHandedModeEnabled(enabled: Boolean, force: Boolean) = Unit
     @Implementation
     fun getCurrentKeyboardScript() = currentScript
+    @Implementation
+    fun onEvent(event: Event, currentAutoCapsState: Int, currentRecapitalizeState: RecapitalizeMode?) {
+        keyboardSwitcherEvents.add(event)
+        reflector(KeyboardSwitcherReflector::class.java, realKeyboardSwitcher)
+            .onEvent(event, currentAutoCapsState, currentRecapitalizeState)
+    }
+}
+
+@ForType(KeyboardSwitcher::class)
+interface KeyboardSwitcherReflector {
+    @Direct
+    fun onEvent(event: Event, currentAutoCapsState: Int, currentRecapitalizeState: RecapitalizeMode?)
 }
 
 @Implements(DictionaryFacilitatorImpl::class)
