@@ -20,7 +20,7 @@ run-name: HeliBoard ${{ github.head_ref || github.ref_name }}
 # once. A branch is tried out from its artifact. job.version.yaml has the
 # rule for the version.
 #
-# No `paths` filter on purpose: `scan / gitleaks`, `test / gradle` and
+# No `paths` filter on purpose: `scan / gitleaks`, `test / android` and
 # `build / apk` are required status checks, and a required check whose
 # workflow never starts blocks the pull request forever.
 on:
@@ -59,7 +59,7 @@ jobs:
   # linked from README.md is down; see .github/gradle/pipeline.init.gradle.
   test:
     needs: [scan]
-    uses: ./.github/workflows/job.test-gradle.yaml
+    uses: ./.github/workflows/job.test-android.yaml
     with:
       task: testRunTestsUnitTest
       arguments: >-
