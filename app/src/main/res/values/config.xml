@@ -78,6 +78,14 @@
     <!-- Clipboard keyboard -->
     <integer name="config_clipboard_keyboard_col_count">2</integer>
 
+    <!-- Messages shown inside the keyboard (KeyboardSwitcher.showToast) -->
+    <!-- between the lowest message and the app's text field or the keyboard -->
+    <dimen name="fake_toast_gap">12dp</dimen>
+    <!-- between two messages -->
+    <dimen name="fake_toast_spacing">6dp</dimen>
+    <!-- assumed space between the top of a text field and its cursor line, if the app reports only the cursor -->
+    <dimen name="fake_toast_cursor_line_padding">12dp</dimen>
+
     <!-- Floating keyboard -->
     <dimen name="config_floating_handle_height">30dp</dimen>
 
