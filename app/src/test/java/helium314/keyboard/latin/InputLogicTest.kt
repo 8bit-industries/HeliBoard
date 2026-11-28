@@ -120,6 +120,21 @@ class InputLogicTest {
         assertEquals(0, keyboardSwitcherEvents.size)
     }
 
+    // Shift and the locks only choose the character: the letter must join the composing word, and an emoji entered
+    // next must go after it, not in front of it
+    @Test fun hardwareLetterWithShiftOrLockJoinsComposingWord() {
+        listOf(SHIFT to "X", KeyEvent.META_NUM_LOCK_ON to "x").forEach { (metaState, letter) ->
+            setText("hello ")
+            chainInput("world")
+            assertEquals(true, hardwareKeyPress(KeyEvent.KEYCODE_X, metaState))
+            handleMessages()
+            assertEquals("hello world$letter", text, "meta state $metaState")
+            assertEquals("world$letter", composingText, "meta state $metaState")
+            input(0x1F600)
+            assertEquals("hello world$letter😀", text, "meta state $metaState")
+        }
+    }
+
     @Test fun hardwareKeyUpdatesShiftState() {
         setText("hello")
         shiftStateUpdates = 0
@@ -1259,9 +1274,9 @@ class InputLogicTest {
     }
 
     /** Presses a key on a hardware keyboard with hardware keyboard support on; does not handle the posted messages. */
-    private fun hardwareKeyPress(keyCode: Int): Boolean {
+    private fun hardwareKeyPress(keyCode: Int, metaState: Int = 0): Boolean {
         latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
-        return latinIME.onKeyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        return latinIME.onKeyDown(keyCode, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState))
     }
 
     /**
