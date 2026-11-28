@@ -1,4 +1,4 @@
-// Applied by pipeline.heliboard.yaml only (--init-script), so the build files
+// Applied by pipeline.keyboard.yaml only (--init-script), so the build files
 // stay exactly as upstream has them.
 //
 // XLinkTest requests every link in README.md and layouts.md and fails when

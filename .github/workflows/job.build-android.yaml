@@ -1,6 +1,6 @@
 # Job template: build the APK of one build variant, optionally sign it,
 # name it, and hand it on as a workflow artifact.
-# Called by pipeline.heliboard.yaml; never triggered directly.
+# Called by pipeline.keyboard.yaml; never triggered directly.
 #
 # This repository's own file, like the two actions it uses -- unlike the job
 # templates beside it that are marked as copies.

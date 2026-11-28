@@ -1,6 +1,6 @@
 # Job template: decide the version of this run before anything is built, so
 # the build can name what it produces, and say whether the run is a release.
-# Called by pipeline.heliboard.yaml; never triggered directly.
+# Called by pipeline.keyboard.yaml; never triggered directly.
 # This repository's own file.
 #
 # The version is

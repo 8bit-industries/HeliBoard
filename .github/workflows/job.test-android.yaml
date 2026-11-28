@@ -1,5 +1,5 @@
 # Job template: run the application's unit tests, as one Gradle task.
-# Called by pipeline.heliboard.yaml; never triggered directly.
+# Called by pipeline.keyboard.yaml; never triggered directly.
 # This repository's own file.
 name: job.test-android
 
