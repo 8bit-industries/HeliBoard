@@ -31,7 +31,7 @@ class AppIdentityTest {
     }
 
     @Test fun appAndKeyboardAreListedUnderTheForksName() {
-        val expectedName = if (isDebugBuild) "8Bit Keyboard debug" else "8Bit Keyboard"
+        val expectedName = if (isDebugBuild) "8bit keyboard debug" else "8bit keyboard"
         val packageManager = context.packageManager
         val keyboard = packageManager.getServiceInfo(ComponentName(context, LatinIME::class.java), 0)
 
@@ -41,7 +41,7 @@ class AppIdentityTest {
 
     // Android lists spell checkers by this label only, so upstream's name would give two identical entries
     @Test fun spellCheckerIsListedUnderTheForksName() {
-        val expectedName = if (isDebugBuild) "8Bit Keyboard debug Spell Checker" else "8Bit Keyboard Spell Checker"
+        val expectedName = if (isDebugBuild) "8bit keyboard debug Spell Checker" else "8bit keyboard Spell Checker"
         val packageManager = context.packageManager
         val spellChecker = packageManager.getServiceInfo(ComponentName(context, AndroidSpellCheckerService::class.java), 0)
 

@@ -41,8 +41,8 @@ class ShadowInputMethodManager2 : ShadowInputMethodManager() {
     @Implementation
     override fun getInputMethodList() = listOf(
         if (BuildConfig.BUILD_TYPE == "debug" || BuildConfig.BUILD_TYPE == "debugNoMinify")
-            InputMethodInfo("ebi.industries.keyboard.debug", "LatinIME", "8Bit Keyboard debug", null)
-        else InputMethodInfo("ebi.industries.keyboard", "LatinIME", "8Bit Keyboard", null),
+            InputMethodInfo("ebi.industries.keyboard.debug", "LatinIME", "8bit keyboard debug", null)
+        else InputMethodInfo("ebi.industries.keyboard", "LatinIME", "8bit keyboard", null),
     )
     @Implementation
     fun getShortcutInputMethodsAndSubtypes() = emptyMap<InputMethodInfo, List<InputMethodSubtype>>()
