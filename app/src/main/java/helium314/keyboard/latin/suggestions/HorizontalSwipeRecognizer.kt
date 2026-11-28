@@ -42,7 +42,8 @@ class HorizontalSwipeRecognizer(private val touchSlop: Float, private val stepWi
     fun onMove(x: Float, y: Float): Boolean {
         if (!isSwiping) {
             val dx = abs(x - downX)
-            if (dx <= touchSlop || dx <= 2 * abs(y - downY) || !target.canStartSwipe()) return false
+            if (dx <= touchSlop || dx <= MIN_HORIZONTAL_TO_VERTICAL_RATIO * abs(y - downY) || !target.canStartSwipe())
+                return false
             isSwiping = true
         }
         if (oneShotDone) return true
@@ -60,5 +61,10 @@ class HorizontalSwipeRecognizer(private val touchSlop: Float, private val stepWi
         isSwiping = false
         target.onSwipeEnd()
         return true
+    }
+
+    companion object {
+        /** A touch only becomes a swipe while it moved more than this many times as far sideways as vertically. */
+        private const val MIN_HORIZONTAL_TO_VERTICAL_RATIO = 2
     }
 }

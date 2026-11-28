@@ -215,7 +215,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         resources.getDimensionPixelSize(R.dimen.config_key_swipe_step).toFloat(),
         object : HorizontalSwipeRecognizer.Target {
             override fun canStartSwipe() = Settings.getInstance().readShowToolbarOnly()
-                    && worksWithHiddenKeyboard(Settings.getValues().mSpaceSwipeHorizontal)
+                    && actsWithoutKeyboard(Settings.getValues().mSpaceSwipeHorizontal)
                     && !toolbarContainer.isVisible // the expanded toolbar scrolls horizontally
                     && !isExternalSuggestionVisible // clipboard and inline autofill suggestions may scroll horizontally
                     && !isShowingMoreSuggestionPanel
@@ -225,9 +225,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
     )
 
-    // toggling the number pad or the d-pad changes the keyboard, which is hidden in toolbar-only mode
-    private fun worksWithHiddenKeyboard(action: SwipeAction) =
-        action != SwipeAction.NONE && action != SwipeAction.TOGGLE_NUMPAD && action != SwipeAction.TOGGLE_DPAD
+    // Toggling the number pad or the d-pad changes the keyboard, which is hidden in toolbar-only mode, so the strip only
+    // takes over the touch for actions that do something without it.
+    private fun actsWithoutKeyboard(action: SwipeAction) =
+        action == SwipeAction.MOVE_CURSOR || action == SwipeAction.SWITCH_LANGUAGE
 
     /** @return whether the touch is a horizontal swipe handled by the strip */
     private fun trackHorizontalSwipe(motionEvent: MotionEvent): Boolean = when (motionEvent.actionMasked) {

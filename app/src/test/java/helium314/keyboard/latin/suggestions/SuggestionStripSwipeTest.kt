@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.TextView
 import androidx.core.content.edit
 import helium314.keyboard.ShadowInputMethodManager2
 import helium314.keyboard.ShadowInputMethodService
@@ -13,9 +14,9 @@ import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.keyboard.KeyboardActionListener.SwipeAction
 import helium314.keyboard.latin.LatinIME
 import helium314.keyboard.latin.R
-import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.SuggestedWords
 import helium314.keyboard.latin.SuggestedWords.SuggestedWordInfo
+import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.prefs
 import org.junit.runner.RunWith
@@ -23,6 +24,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import kotlin.math.abs
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -85,6 +87,14 @@ class SuggestionStripSwipeTest {
         assertEquals("hello world".length, cursor)
     }
 
+    // clipboard and inline autofill suggestions may scroll horizontally
+    @Test fun swipeDoesNothingWhileExternalSuggestionIsShown() {
+        strip.setExternalSuggestionView(TextView(latinIME), false)
+        ShadowLooper.idleMainLooper()
+        swipe(fromX = strip.width * 0.75f, byX = -3.5f * step)
+        assertEquals("hello world".length, cursor)
+    }
+
     @Test fun tapOnSuggestionStillPicksIt() {
         val (x, y) = showSuggestion("xylophone")
         touch(MotionEvent.ACTION_DOWN, x, y)
@@ -139,7 +149,7 @@ class SuggestionStripSwipeTest {
     private fun swipe(fromX: Float, byX: Float) {
         val y = strip.height / 2f
         touch(MotionEvent.ACTION_DOWN, fromX, y)
-        val moves = (kotlin.math.abs(byX) / (step / 4)).toInt()
+        val moves = (abs(byX) / (step / 4)).toInt()
         for (i in 1..moves) touch(MotionEvent.ACTION_MOVE, fromX + byX * i / moves, y)
         touch(MotionEvent.ACTION_UP, fromX + byX, y)
         ShadowLooper.idleMainLooper()
