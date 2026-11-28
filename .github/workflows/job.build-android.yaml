@@ -84,7 +84,7 @@ permissions:
 
 jobs:
   build:
-    name: apk
+    name: android
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:

@@ -21,7 +21,7 @@ run-name: HeliBoard ${{ github.head_ref || github.ref_name }}
 # rule for the version.
 #
 # No `paths` filter on purpose: `scan / gitleaks`, `test / android` and
-# `build / apk` are required status checks, and a required check whose
+# `build / android` are required status checks, and a required check whose
 # workflow never starts blocks the pull request forever.
 on:
   pull_request:
