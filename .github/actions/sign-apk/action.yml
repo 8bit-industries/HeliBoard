@@ -1,0 +1,86 @@
+name: Sign APK
+description: >-
+  Align and sign every APK in a directory, in place, with a keystore passed
+  in as base64. Android-specific: uses zipalign and apksigner from the SDK
+  build-tools, which GitHub's ubuntu runners ship under ANDROID_HOME.
+
+inputs:
+  apk-directory:
+    description: Directory holding the unsigned `*.apk` files. They are replaced by signed ones.
+    required: true
+  keystore-base64:
+    description: The keystore file, base64-encoded.
+    required: true
+  keystore-password:
+    description: Password of the keystore.
+    required: true
+  key-alias:
+    description: Alias of the signing key inside the keystore.
+    required: true
+  key-password:
+    description: Password of the signing key. Equal to the keystore password for a PKCS12 keystore.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Sign
+      shell: bash
+      env:
+        # Passed through the environment rather than interpolated into the
+        # script, so an input cannot inject shell and no password ends up on
+        # a command line. apksigner reads both passwords from `env:`.
+        APK_DIRECTORY: ${{ inputs.apk-directory }}
+        KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
+        KEYSTORE_PASSWORD: ${{ inputs.keystore-password }}
+        KEY_ALIAS: ${{ inputs.key-alias }}
+        KEY_PASSWORD: ${{ inputs.key-password }}
+      run: |
+        set -euo pipefail
+
+        # An empty secret is how a missing one arrives: GitHub does not fail
+        # the job, it substitutes an empty string.
+        for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+          if [ -z "${!name}" ]; then
+            echo "::error::Signing was requested but ${name} is empty. Set the signing secrets on the repository."
+            exit 1
+          fi
+        done
+
+        build_tools=$(find "${ANDROID_HOME:?ANDROID_HOME is not set}/build-tools" \
+          -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)
+        if [ -z "$build_tools" ]; then
+          echo "::error::No Android build-tools under ${ANDROID_HOME}/build-tools."
+          exit 1
+        fi
+
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+        printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$work/keystore"
+
+        shopt -s nullglob
+        apks=("$APK_DIRECTORY"/*.apk)
+        if [ "${#apks[@]}" -eq 0 ]; then
+          echo "::error::No APK found in ${APK_DIRECTORY}."
+          exit 1
+        fi
+
+        for apk in "${apks[@]}"; do
+          aligned="$work/$(basename "$apk")"
+          # Align BEFORE signing: apksigner's v2+ signatures cover the whole
+          # file, so aligning afterwards would invalidate them.
+          "$build_tools/zipalign" -f -p 4 "$apk" "$aligned"
+          "$build_tools/apksigner" sign \
+            --ks "$work/keystore" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass env:KEY_PASSWORD \
+            --out "$apk" \
+            "$aligned"
+          rm -f "$apk.idsig"
+
+          # The certificate digest is identity, not a credential: it is what
+          # tells two builds signed with the same key apart from an impostor.
+          echo "Signed $(basename "$apk"):"
+          "$build_tools/apksigner" verify --print-certs "$apk" | grep 'SHA-256'
+        done

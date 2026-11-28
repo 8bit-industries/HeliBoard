@@ -1,0 +1,161 @@
+# Job template: decide the version of this run before anything is built, so
+# the build can name what it produces, and say whether the run is a release.
+# Called by pipeline.heliboard.yaml; never triggered directly.
+# This repository's own file.
+#
+# The version is
+#
+#   <upstream>-8bit-<branch>.<counter>      e.g. 4.2-8bit-beta.3
+#
+# <upstream>  the application's versionName, read from the build file. It is
+#             upstream's, so the version shows which upstream release the
+#             fork is on. The build checks that the APK agrees.
+# 8bit        marks the version as ours; upstream's own tags (v4.2, ...) are
+#             in this repository too.
+# <branch>    the last path segment of the branch, made tag-safe. For a pull
+#             request it is the branch the pull request comes from.
+# <counter>   the number of commits on top of upstream's nearest release
+#             tag, so on `beta` it goes up by one with every merge.
+#
+# The same commit therefore always gets the same version.
+#
+# Only `beta` is released, under the tag v<version>. Tags here cannot be
+# moved or deleted, so a commit that is already released is reported as
+# `publish: false` instead of being released twice.
+name: job.version
+
+on:
+  workflow_call:
+    inputs:
+      build-file:
+        description: Gradle build file that sets the application's versionName.
+        required: false
+        type: string
+        default: app/build.gradle.kts
+    outputs:
+      version:
+        description: Version of this run, e.g. 4.2-8bit-beta.3.
+        value: ${{ jobs.version.outputs.version }}
+      upstream-version:
+        description: The versionName the build file sets, e.g. 4.2.
+        value: ${{ jobs.version.outputs.upstream-version }}
+      tag:
+        description: Tag a release of this run gets, e.g. v4.2-8bit-beta.3.
+        value: ${{ jobs.version.outputs.tag }}
+      title:
+        description: Title a release of this run gets.
+        value: ${{ jobs.version.outputs.title }}
+      publish:
+        description: >-
+          "true" when this run is on `beta`, not a pull request, and its
+          commit is not released yet; "false" otherwise.
+        value: ${{ jobs.version.outputs.publish }}
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: determine
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      upstream-version: ${{ steps.version.outputs.upstream-version }}
+      tag: ${{ steps.version.outputs.tag }}
+      title: ${{ steps.version.outputs.title }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the counter counts commits back to upstream's tag
+
+      - name: Version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # Through the environment rather than interpolated into the
+          # script, so none of them can inject shell.
+          BUILD_FILE: ${{ inputs.build-file }}
+          # The branch a pull request comes from; empty on every other event.
+          HEAD_BRANCH: ${{ github.head_ref }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            branch="$HEAD_BRANCH"
+          elif [ "$REF_TYPE" = "branch" ]; then
+            branch="$REF_NAME"
+          else
+            echo "::error::A run is versioned from a branch, not from the ${REF_TYPE} '${REF_NAME}'."
+            exit 1
+          fi
+
+          # sed, not head, picks the first match: head exits early, and
+          # under pipefail the SIGPIPE that gives the writer fails the step.
+          upstream=$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$BUILD_FILE" | sed -n '1p')
+          if ! [[ "$upstream" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
+            echo "::error::Could not read a usable versionName from ${BUILD_FILE} (got '${upstream}')."
+            exit 1
+          fi
+
+          # Upstream's nearest release tag below this commit. Ours all carry
+          # `-8bit`, so they are never mistaken for it.
+          if ! base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-8bit*' HEAD 2>/dev/null); then
+            echo "::error::No upstream release tag is an ancestor of this commit, so there is nothing to count from."
+            exit 1
+          fi
+          counter=$(git rev-list --count "${base}..HEAD")
+
+          # Tag-safe form of the branch's last path segment: lower case,
+          # anything else than a letter or digit becomes one hyphen, at
+          # most 40 long.
+          slug=$(printf '%s' "${branch##*/}" | tr '[:upper:]' '[:lower:]' \
+            | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-40 | sed -E 's/-+$//')
+          if [ -z "$slug" ]; then
+            echo "::error::Cannot make a version out of the branch name '${branch}'."
+            exit 1
+          fi
+
+          version="${upstream}-8bit-${slug}.${counter}"
+          tag="v${version}"
+          title="HeliBoard ${upstream} (8bit ${slug} ${counter})"
+
+          # Only `beta` is released, and a commit only once. A tag that
+          # already exists is either this commit, released before, or
+          # another commit that counted to the same number, which a branch
+          # without force pushes never produces.
+          publish=false
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] && [ "$branch" = "beta" ]; then
+            publish=true
+            head=$(git rev-parse HEAD)
+            if tagged=$(git rev-parse -q --verify "refs/tags/${tag}^{commit}"); then
+              if [ "$tagged" != "$head" ]; then
+                echo "::error::${tag} already exists at ${tagged::8}, but this is ${head::8}."
+                exit 1
+              fi
+              # A tag without a release is a run that failed half-way: publish.
+              if gh release view "$tag" > /dev/null 2>&1; then
+                publish=false
+                echo "::notice::${tag} is already released for this commit. Nothing will be published."
+              fi
+            fi
+          fi
+
+          {
+            echo "version=${version}"
+            echo "upstream-version=${upstream}"
+            echo "tag=${tag}"
+            echo "title=${title}"
+            echo "publish=${publish}"
+          } >> "$GITHUB_OUTPUT"
+          # The run's name cannot carry the version, so the run's page does:
+          # as an annotation at its top and as the headline of the summary.
+          echo "::notice title=HeliBoard v${version}::${counter} commits on top of ${base}, branch ${branch}, release: ${publish}"
+          {
+            echo "# HeliBoard v${version}"
+            echo "${counter} commits on top of \`${base}\`, branch \`${branch}\`, release: \`${publish}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

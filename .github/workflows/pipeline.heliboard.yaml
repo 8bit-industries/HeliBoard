@@ -1,0 +1,99 @@
+name: HeliBoard
+
+# What a run is called in the list of runs. It is fixed when the run starts,
+# before any job has run, so it can carry the branch but not the version;
+# the version is the headline on the run's own page.
+run-name: HeliBoard ${{ github.head_ref || github.ref_name }}
+
+# The pipeline of this fork. `beta` is the fork's own line and its default
+# branch, based on upstream's latest stable release tag; `main` is left
+# exactly as upstream has it, so this file and the job.*.yaml templates
+# beside it exist on `beta` and on the branches cut from it.
+#
+# Every run is given a version first, and the APK is named after it:
+#
+#   merge to beta, or by hand on beta   heliboard-4.2-8bit-beta.3.apk              signed, GitHub Release
+#   by hand on another branch           heliboard-4.2-8bit-<branch>.7.apk          signed, workflow artifact
+#   pull request                        heliboard-4.2-8bit-<branch>.8-unsigned.apk unsigned, workflow artifact
+#
+# Only `beta` is ever released, under the tag v<version>, and a commit only
+# once. A branch is tried out from its artifact. job.version.yaml has the
+# rule for the version.
+#
+# No `paths` filter on purpose: `scan / gitleaks`, `test / gradle` and
+# `build / apk` are required status checks, and a required check whose
+# workflow never starts blocks the pull request forever.
+on:
+  pull_request:
+  push:
+    branches: [beta]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces the run of the older one. Every
+# other run gets a group of its own, so a release is never cancelled and
+# never waits behind another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scan:
+    uses: ./.github/workflows/job.scan.yaml
+
+  # Before the build, so the build can name the APK after the version.
+  version:
+    needs: [scan]
+    uses: ./.github/workflows/job.version.yaml
+
+  # The `runTests` build type skips the tests upstream knows to fail. Since
+  # Android Gradle plugin 9, unit-test tasks exist for the debug build type
+  # only unless that default is switched off, hence the property.
+  #
+  # Java 21, not the template's 17: app/src/test/resources/robolectric.properties
+  # pins Android SDK 36, and Robolectric refuses to run that on anything older.
+  #
+  # The init script leaves out XLinkTest, which fails whenever a website
+  # linked from README.md is down; see .github/gradle/pipeline.init.gradle.
+  test:
+    needs: [scan]
+    uses: ./.github/workflows/job.test-gradle.yaml
+    with:
+      task: testRunTestsUnitTest
+      arguments: >-
+        --init-script .github/gradle/pipeline.init.gradle
+        -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
+      java-version: "21"
+
+  # A pull request builds the same release variant but leaves it unsigned:
+  # it only has to prove the code builds, and the signing key stays out of
+  # runs that a pull request can change. Every other run signs.
+  build:
+    needs: [scan, version]
+    uses: ./.github/workflows/job.build-android.yaml
+    with:
+      task: assembleRelease
+      apk-directory: app/build/outputs/apk/release
+      sign: ${{ github.event_name != 'pull_request' }}
+      apk-name: heliboard-${{ needs.version.outputs.version }}
+      expected-version-name: ${{ needs.version.outputs.upstream-version }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+  # Only `beta` is released: `version` says so, and says no for a commit
+  # that is released already.
+  release:
+    needs: [version, test, build]
+    if: needs.version.outputs.publish == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/job.release-github.yaml
+    with:
+      artifact-name: ${{ needs.build.outputs.artifact-name }}
+      tag: ${{ needs.version.outputs.tag }}
+      title: ${{ needs.version.outputs.title }}
