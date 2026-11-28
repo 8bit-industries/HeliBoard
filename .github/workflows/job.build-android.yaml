@@ -39,6 +39,13 @@ on:
           installs.
         required: true
         type: string
+      version-name:
+        description: >-
+          versionName to build the APK with, handed to Gradle as the project
+          property versionNameOverride. Empty keeps the build file's own.
+        required: false
+        type: string
+        default: ""
       expected-version-name:
         description: >-
           versionName the APK must carry. The build fails when it differs,
@@ -109,6 +116,8 @@ jobs:
       SIGNED: ${{ inputs.sign }}
       APK_NAME: ${{ inputs.apk-name }}
       EXPECTED_VERSION_NAME: ${{ inputs.expected-version-name }}
+      # Gradle reads ORG_GRADLE_PROJECT_<name> as the project property <name>.
+      ORG_GRADLE_PROJECT_versionNameOverride: ${{ inputs.version-name }}
     steps:
       - uses: actions/checkout@v7
 

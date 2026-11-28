@@ -124,7 +124,10 @@ jobs:
       apk-directory: app/build/outputs/apk/release
       sign: ${{ github.event_name != 'pull_request' }}
       apk-name: ${{ needs.version.outputs.apk-name }}
-      expected-version-name: ${{ needs.version.outputs.upstream-version }}
+      # The APK carries the whole version of the run, so the about screen
+      # shows the release it is, not only the upstream version.
+      version-name: ${{ needs.version.outputs.version }}
+      expected-version-name: ${{ needs.version.outputs.version }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
