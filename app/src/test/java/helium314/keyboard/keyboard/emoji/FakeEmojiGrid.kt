@@ -4,10 +4,13 @@ package helium314.keyboard.keyboard.emoji
 import helium314.keyboard.keyboard.emoji.EmojiGrid.Cell
 
 /**
- * An emoji view for [EmojiKeyNavigation] without Android views: one category of 10 emoji in rows of 4, 4 and 2.
- * The emoji in [withVariants] have 5 variants in one row.
+ * An emoji view for [EmojiKeyNavigation] without Android views: by default one category of 10 emoji in rows of 4, 4
+ * and 2, see [strip] for the suggestion strip. The emoji in [withVariants] have 5 variants in one row.
  */
-class FakeEmojiGrid(private val withVariants: Set<Int> = emptySet()) : EmojiKeyNavigation.Grid {
+class FakeEmojiGrid(
+    private val withVariants: Set<Int> = emptySet(),
+    private val cells: List<Cell> = (0 until 10).map { Cell(x = it % 4 * 50, y = it / 4 * 60) },
+) : EmojiKeyNavigation.Grid {
     var shown = true
     var category = 0
     var firstVisible = 0
@@ -27,7 +30,7 @@ class FakeEmojiGrid(private val withVariants: Set<Int> = emptySet()) : EmojiKeyN
 
     override fun isShown() = shown
     override fun currentCategory() = category
-    override fun cells() = (0 until 10).map { Cell(x = it % 4 * 50, y = it / 4 * 60) }
+    override fun cells() = cells
     override fun firstVisibleCell() = firstVisible
     override fun select(cell: Int) { selected = cell }
     override fun enter(cell: Int) { entered += cell }
@@ -71,5 +74,11 @@ class FakeEmojiGrid(private val withVariants: Set<Int> = emptySet()) : EmojiKeyN
         val action = pendingLongPress ?: return
         pendingLongPress = null
         action.run()
+    }
+
+    companion object {
+        /** The suggestion strip: [count] emoji in one row. */
+        fun strip(count: Int, withVariants: Set<Int> = emptySet()) =
+            FakeEmojiGrid(withVariants, (0 until count).map { Cell(x = it * 100, y = 0) })
     }
 }
