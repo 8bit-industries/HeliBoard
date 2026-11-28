@@ -18,6 +18,7 @@ import android.view.MotionEvent;
 import android.view.View;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import helium314.keyboard.accessibility.AccessibilityUtils;
 import helium314.keyboard.accessibility.PopupKeysKeyboardAccessibilityDelegate;
@@ -210,6 +211,53 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
             // A popup keys keyboard is canceled when detecting no key.
             mController.onCancelPopupKeysPanel();
         }
+    }
+
+    // Driving the panel without a finger, e.g. from a hardware keyboard: a pointer is put on the center of a key, through
+    // the same entry points as a finger, so the key is shown pressed and entered like a touch does.
+
+    /** The key closest to the point, in the coordinates of this view. Null if there are no keys. */
+    @Nullable
+    public Key getKeyClosestTo(final int x, final int y) {
+        final Keyboard keyboard = getKeyboard();
+        if (keyboard == null) return null;
+        Key closest = null;
+        long closestDistance = Long.MAX_VALUE;
+        for (final Key key : keyboard.getSortedKeys()) {
+            if (key.isSpacer()) continue;
+            final long dx = key.getX() + key.getWidth() / 2 - x;
+            final long dy = key.getY() + key.getHeight() / 2 - y;
+            final long distance = dx * dx + dy * dy;
+            if (distance < closestDistance) {
+                closest = key;
+                closestDistance = distance;
+            }
+        }
+        return closest;
+    }
+
+    /** Puts a pointer down on the key, as a finger does: the key shows pressed. */
+    public void pressKey(@NonNull final Key key, final int pointerId) {
+        onDownEvent(touchXOnKey(key), touchYOnKey(key), pointerId, 0);
+    }
+
+    /** Moves the pointer that is down onto the key, as a sliding finger does: the key shows pressed. */
+    public void moveToKey(@NonNull final Key key, final int pointerId) {
+        onMoveEvent(touchXOnKey(key), touchYOnKey(key), pointerId, 0);
+    }
+
+    /** Lifts the pointer that is down on the key, as a finger does: the key is entered. */
+    public void releaseOnKey(@NonNull final Key key, final int pointerId) {
+        onUpEvent(touchXOnKey(key), touchYOnKey(key), pointerId, 0);
+    }
+
+    // the key detector corrects a touch point, e.g. by the padding
+    private int touchXOnKey(final Key key) {
+        return key.getX() + key.getWidth() / 2 - mKeyDetector.getTouchX(0);
+    }
+
+    private int touchYOnKey(final Key key) {
+        return key.getY() + key.getHeight() / 2 - mKeyDetector.getTouchY(0);
     }
 
     @Override

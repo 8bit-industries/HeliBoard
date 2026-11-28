@@ -502,6 +502,12 @@ public final class KeyboardSwitcher {
         return mEmojiPalettesView == null ? null : mEmojiPalettesView.getKeyNavigation();
     }
 
+    /** Hardware keys for the inline emoji search results in the suggestion strip. Null until the strip exists. */
+    @Nullable
+    public EmojiKeyNavigation getSuggestionStripKeyNavigation() {
+        return mSuggestionStripView == null ? null : mSuggestionStripView.getKeyNavigation();
+    }
+
     public boolean isShowingClipboardHistory() {
         return mClipboardHistoryView != null && mClipboardHistoryView.isShown();
     }

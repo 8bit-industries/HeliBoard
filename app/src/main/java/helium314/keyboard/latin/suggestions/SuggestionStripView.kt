@@ -10,8 +10,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.SharedPreferences.OnSharedPreferenceChangeListener
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.TypedValue
@@ -30,9 +32,15 @@ import android.widget.TextView
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import helium314.keyboard.event.HapticEvent
+import helium314.keyboard.keyboard.Key
 import helium314.keyboard.keyboard.KeyboardSwitcher
+import helium314.keyboard.keyboard.emoji.EmojiGrid.Cell
+import helium314.keyboard.keyboard.emoji.EmojiKeyNavigation
+import helium314.keyboard.keyboard.emoji.EmojiSelectionDrawable
 import helium314.keyboard.keyboard.internal.KeyboardIconsSet
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
+import helium314.keyboard.keyboard.internal.keyboard_parser.getEmojiPopupSpec
+import helium314.keyboard.keyboard.internal.keyboard_parser.loadEmojiDefaultVersionsAndPopupSpecs
 import helium314.keyboard.latin.AudioAndHapticFeedbackManager
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.R
@@ -42,6 +50,7 @@ import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Colors
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.define.DebugFlags
+import helium314.keyboard.latin.inputlogic.InputLogic
 import helium314.keyboard.latin.settings.DebugSettings
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
@@ -201,6 +210,107 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             }
         }
         gestureDetector = GestureDetector(context, slidingListener)
+    }
+
+    /** Hardware keys for the inline emoji search results, see [EmojiKeyNavigation]. */
+    val keyNavigation = EmojiKeyNavigation(InlineEmojiResults(), EmojiKeyNavigation.Surface.SUGGESTION_STRIP)
+
+    /**
+     * The emoji of the inline emoji search results for [EmojiKeyNavigation]: the word views in the strip that show
+     * an emoji, in the order of their position on screen. Their variants show in the more suggestions panel.
+     */
+    private inner class InlineEmojiResults : EmojiKeyNavigation.Grid {
+        private var selectedView: TextView? = null
+        private var backgroundOfSelectedView: Drawable? = null
+        private val selection = EmojiSelectionDrawable(resources)
+        private var variantKeys: List<Key> = emptyList()
+
+        private fun emojiViews(): List<TextView> = (0..<suggestionsStrip.childCount)
+            .mapNotNull { suggestionsStrip.getChildAt(it) as? TextView }
+            .filter { wordViews.contains(it) && wordInfo(it)?.isEmoji == true }
+            .sortedBy { it.left }
+
+        // tag for word views is set in SuggestionStripLayoutHelper
+        private fun wordInfo(view: TextView): SuggestedWordInfo? {
+            val index = view.tag as? Int ?: return null
+            return if (index < suggestedWords.size()) suggestedWords.getInfo(index) else null
+        }
+
+        override fun isShown() = this@SuggestionStripView.isShown && suggestionsStrip.isShown
+            && InputLogic.isInlineEmojiSearchAction() && emojiViews().isNotEmpty()
+
+        override fun cells() = emojiViews().map { Cell(it.left, 0) }
+
+        // the first in reading direction
+        override fun firstVisibleCell() =
+            if (suggestionsStrip.layoutDirection == LAYOUT_DIRECTION_RTL) emojiViews().lastIndex else 0
+
+        override fun select(cell: Int) {
+            selectedView?.background = backgroundOfSelectedView
+            selectedView = emojiViews().getOrNull(cell)
+            backgroundOfSelectedView = selectedView?.background
+            selectedView?.background = LayerDrawable(listOfNotNull(backgroundOfSelectedView, selection).toTypedArray())
+        }
+
+        // as a tap does
+        override fun enter(cell: Int) {
+            val info = emojiViews().getOrNull(cell)?.let { wordInfo(it) } ?: return
+            listener.pickSuggestionManually(info)
+        }
+
+        override fun openVariants(cell: Int): Int {
+            val view = emojiViews().getOrNull(cell) ?: return -1
+            val info = wordInfo(view) ?: return -1
+            loadEmojiDefaultVersionsAndPopupSpecs(context)
+            val spec = getEmojiPopupSpec(info.word) ?: return -1
+            val variants = spec.split(",").mapTo(ArrayList()) {
+                SuggestedWordInfo(it, info.mPrevWordsContext, info.mScore, info.mKindAndFlags, info.mSourceDict,
+                    SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE)
+            }
+            val variantWords = SuggestedWords(variants, null, null, false, false, false,
+                suggestedWords.mInputStyle, suggestedWords.mSequenceNumber)
+            if (!moreSuggestionsView.show(variantWords, 0, moreSuggestionsContainer, layoutHelper, this@SuggestionStripView))
+                return -1
+            variantKeys = moreSuggestionsView.keyboard?.sortedKeys?.filterNot { it.isSpacer }.orEmpty()
+            if (variantKeys.isEmpty()) {
+                dismissMoreSuggestionsPanel()
+                return -1
+            }
+            // the variant closest to the emoji, as in the emoji view
+            val emojiBounds = Rect(0, 0, view.width, view.height)
+            offsetDescendantRectToMyCoords(view, emojiBounds)
+            val closest = moreSuggestionsView.getKeyClosestTo(moreSuggestionsView.translateX(emojiBounds.centerX()),
+                moreSuggestionsView.translateY(emojiBounds.centerY()))
+            val variant = variantKeys.indexOf(closest).coerceAtLeast(0)
+            moreSuggestionsView.pressKey(variantKeys[variant], VARIANTS_POINTER_ID)
+            return variant
+        }
+
+        override fun variantCells() = variantKeys.map { Cell(it.x, it.y) }
+
+        override fun selectVariant(variant: Int) {
+            moreSuggestionsView.moveToKey(variantKeys[variant], VARIANTS_POINTER_ID)
+        }
+
+        // as a tap does, the panel picks the suggestion and closes
+        override fun enterVariant(variant: Int) {
+            moreSuggestionsView.releaseOnKey(variantKeys[variant], VARIANTS_POINTER_ID)
+            variantKeys = emptyList()
+        }
+
+        override fun closeVariants() {
+            dismissMoreSuggestionsPanel()
+            variantKeys = emptyList()
+        }
+
+        override fun isShowingVariants() = variantKeys.isNotEmpty() && isShowingMoreSuggestionPanel
+
+        override fun longPressTimeout() = Settings.getValues().mKeyLongpressTimeout.toLong()
+
+        override fun postDelayed(action: Runnable, delayMillis: Long) =
+            this@SuggestionStripView.postDelayed(action, delayMillis)
+
+        override fun removeCallbacks(action: Runnable) = this@SuggestionStripView.removeCallbacks(action)
     }
 
     // public stuff
@@ -481,6 +591,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     private fun clear() {
+        keyNavigation.reset() // the selection is on the views that are removed
         suggestionsStrip.removeAllViews()
         if (DEBUG_SUGGESTIONS) removeAllDebugInfoViews()
         if (!toolbarContainer.isVisible)
@@ -552,6 +663,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         @JvmField
         var DEBUG_SUGGESTIONS = false
         private const val DEBUG_INFO_TEXT_SIZE_IN_DIP = 6.5f
+        // the pointer that drives the more suggestions panel from a hardware keyboard, no finger has this id
+        private const val VARIANTS_POINTER_ID = -1
         private val TAG = SuggestionStripView::class.java.simpleName
     }
 }
