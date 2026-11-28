@@ -21,7 +21,8 @@ run-name: "8bit keyboard ${{ github.head_ref || github.ref_name }}${{ github.eve
 #   pull request                        8bit-keyboard-4.2-<branch>.8-unsigned.apk unsigned, workflow artifact
 #
 # Only `beta` is ever released, under the tag v<version>, and a commit only
-# once. A branch is tried out from its artifact. job.version.yaml has the
+# once, and only when the merge changed the app (see `app-changes`).
+# A branch is tried out from its artifact. job.version.yaml has the
 # rule for the version.
 #
 # No `paths` filter on purpose: `scan / gitleaks`, `test / android` and
@@ -62,6 +63,24 @@ jobs:
         tools/**
         gradle/**
         .github/**
+        build.gradle.kts
+        settings.gradle
+        gradle.properties
+        gradlew
+        gradlew.bat
+
+  # Whether the change touches the app itself: the same paths without
+  # .github/**. A pipeline change is tested and built like any other, but
+  # only a change to the app is released; the pipeline pull requests show
+  # up in the changelog of the next release that is. A manual run always
+  # counts as changed, so "Run workflow" on beta still releases.
+  app-changes:
+    uses: ./.github/workflows/job.changes.yaml
+    with:
+      paths: |
+        app/**
+        tools/**
+        gradle/**
         build.gradle.kts
         settings.gradle
         gradle.properties
@@ -113,11 +132,11 @@ jobs:
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
   # Only `beta` is released: `version` says so, and says no for a commit
-  # that is released already. A change outside the code paths has no APK,
-  # so it is not released.
+  # that is released already. A change that leaves the app alone, such as
+  # documentation or the pipeline, is not released.
   release:
-    needs: [version, test, build, changes]
-    if: needs.version.outputs.publish == 'true' && needs.changes.outputs.changed == 'true'
+    needs: [version, test, build, app-changes]
+    if: needs.version.outputs.publish == 'true' && needs.app-changes.outputs.changed == 'true'
     permissions:
       contents: write
     uses: ./.github/workflows/job.release-github.yaml
