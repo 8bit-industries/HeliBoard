@@ -13,20 +13,8 @@ name: HeliBoard
 #
 # Only `beta` is ever released. A branch is tried out from its artifact.
 #
-# Release tags:
-#
-#   v<version>-8bit-beta.<counter>      e.g. v4.2-8bit-beta.3
-#
-# <version>  the application's versionName, which is upstream's: the tag
-#            shows which upstream version the fork is on.
-# 8bit       marks the tag as ours; upstream's own tags (v4.2, ...) are in
-#            this repository too.
-# <counter>  the number of commits on `beta` on top of upstream's release
-#            tag, so it goes up by one with every merge.
-#
-# So the same commit always gets the same version. Tags here cannot be moved
-# or deleted, and a run on a commit that is already released publishes
-# nothing a second time: it says so and ends green.
+# Releases are tagged v<version>-8bit-beta.<counter>, e.g. v4.2-8bit-beta.3,
+# and a commit is released once; job.version-release.yaml has the rule.
 #
 # No `paths` filter on purpose: `scan / gitleaks`, `test / gradle` and
 # `build / apk` are required status checks, and a required check whose
@@ -86,73 +74,14 @@ jobs:
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
-  # Names the release and decides whether there is one to publish. The only
-  # job that is not a job template: it is the naming rule from the top of
-  # this file, and nothing else repeats it.
+  # `beta` only: names the release and says whether this commit still has to
+  # be released. The naming rule is in the job template.
   version:
     needs: [build]
     if: github.ref == 'refs/heads/beta' && github.event_name != 'pull_request'
-    name: version
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      tag: ${{ steps.version.outputs.tag }}
-      title: ${{ steps.version.outputs.title }}
-      publish: ${{ steps.version.outputs.publish }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # the counter counts commits back to upstream's tag
-
-      - name: Version
-        id: version
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          # Through the environment rather than interpolated into the
-          # script, so it cannot inject shell.
-          VERSION: ${{ needs.build.outputs.version-name }}
-        run: |
-          set -euo pipefail
-
-          # Upstream's nearest release tag below this commit. Ours all carry
-          # `-8bit`, so they are never mistaken for it.
-          if ! base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-8bit*' HEAD 2>/dev/null); then
-            echo "::error::No upstream release tag is an ancestor of this commit, so there is nothing to count from."
-            exit 1
-          fi
-          counter=$(git rev-list --count "${base}..HEAD")
-
-          tag="v${VERSION}-8bit-beta.${counter}"
-          title="HeliBoard ${VERSION} (8bit beta ${counter})"
-
-          # Same commit, same version. A tag that already exists is either
-          # this commit, released before, or another commit that counted
-          # to the same number, which a branch without force pushes never
-          # produces.
-          publish=true
-          head=$(git rev-parse HEAD)
-          if tagged=$(git rev-parse -q --verify "refs/tags/${tag}^{commit}"); then
-            if [ "$tagged" != "$head" ]; then
-              echo "::error::${tag} already exists at ${tagged::8}, but this is ${head::8}."
-              exit 1
-            fi
-            # A tag without a release is a run that failed half-way: publish.
-            if gh release view "$tag" > /dev/null 2>&1; then
-              publish=false
-              echo "::notice::${tag} is already released for this commit. Nothing was published."
-            fi
-          fi
-
-          {
-            echo "tag=${tag}"
-            echo "title=${title}"
-            echo "publish=${publish}"
-          } >> "$GITHUB_OUTPUT"
-          {
-            echo "## ${tag}"
-            echo "${counter} commits on top of \`${base}\`, publish: \`${publish}\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+    uses: ./.github/workflows/job.version-release.yaml
+    with:
+      version-name: ${{ needs.build.outputs.version-name }}
 
   # Only `beta` is released: `version` runs nowhere else, and a job whose
   # `needs` was skipped is skipped with it.
