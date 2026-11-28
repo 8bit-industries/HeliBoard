@@ -1216,7 +1216,9 @@ public class LatinIME extends InputMethodService implements
             return;
         }
         final int stripHeight = mKeyboardSwitcher.isShowingStripContainer() ? mKeyboardSwitcher.getStripContainer().getHeight() : 0;
-        int visibleTopY = inputHeight - visibleKeyboardView.getHeight() - stripHeight;
+        // in toolbar-only mode the main keyboard frame reserves space for the system's bottom bar below the strip
+        final int bottomPadding = mKeyboardSwitcher.getMainKeyboardFrameBottomPadding();
+        int visibleTopY = inputHeight - (visibleKeyboardView.isShown() ? visibleKeyboardView.getHeight() : 0) - stripHeight - bottomPadding;
         if (Settings.getValues().mIsFloatingKeyboard)
             visibleTopY = getResources().getDisplayMetrics().heightPixels;
 
