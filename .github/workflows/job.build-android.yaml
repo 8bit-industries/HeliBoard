@@ -1,6 +1,6 @@
 # Job template: build the APK of one build variant, optionally sign it,
 # name it, and hand it on as a workflow artifact.
-# Called by pipeline.heliboard.yaml; never triggered directly.
+# Called by pipeline.keyboard.yaml; never triggered directly.
 #
 # This repository's own file, like the two actions it uses -- unlike the job
 # templates beside it that are marked as copies.
@@ -34,7 +34,7 @@ on:
       apk-name:
         description: >-
           Name of the APK without `.apk`, and of the workflow artifact it is
-          uploaded as, e.g. heliboard-4.2-8bit-beta.3. An unsigned build
+          uploaded as, e.g. 8bit-keyboard-4.2-beta.3. An unsigned build
           gets `-unsigned` appended, so it is never taken for one that
           installs.
         required: true
