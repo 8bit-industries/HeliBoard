@@ -119,6 +119,100 @@ public final class EmojiPageKeyboardView extends KeyboardView implements
         setFitsSystemWindows(false);
     }
 
+    // ---- [PROTO-emoji-nav] start ----
+    // key highlighted by hardware keyboard navigation, drawn behind the emoji in the accent color
+    private Key mHardwareHighlightKey;
+    private final Paint mHardwareHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private Key mHardwarePopupKey; // selected key in the popup (skin tone variants) when opened by hardware keyboard
+
+    public void setHardwareHighlightKey(@Nullable final Key key) {
+        final Key old = mHardwareHighlightKey;
+        mHardwareHighlightKey = key;
+        if (old != null) invalidateKey(old);
+        if (key != null) invalidateKey(key);
+    }
+
+    // The selected emoji gets a rounded background in the theme's accent color (the color of the selected category
+    // icon). The emoji is drawn on top of it.
+    @Override
+    protected void onDrawKeyBackground(@NonNull final Key key, @NonNull final android.graphics.Canvas canvas,
+            @NonNull final android.graphics.drawable.Drawable background) {
+        if (key == mHardwareHighlightKey) {
+            drawHardwareSelection(canvas, key.getDrawWidth(), key.getHeight(), getResources().getDisplayMetrics().density, mHardwareHighlightPaint);
+        } else {
+            super.onDrawKeyBackground(key, canvas, background);
+        }
+    }
+
+    /** Draws the selection for hardware keyboard navigation, canvas must be translated to the key. Also used by the popup. */
+    public static void drawHardwareSelection(final android.graphics.Canvas canvas, final int width, final int height,
+            final float density, final Paint paint) {
+        final float inset = 2 * density;
+        final float radius = 0.22f * Math.min(width, height);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(Settings.getValues().mColors.get(helium314.keyboard.latin.common.ColorType.EMOJI_CATEGORY_SELECTED));
+        canvas.drawRoundRect(inset, inset, width - inset, height - inset, radius, radius, paint);
+    }
+
+    /** Opens the popup with the variants of the key, like a long press does. @return whether a popup with keys is showing */
+    public boolean showPopupForHardwareKey(@NonNull final Key key) {
+        if (key.getPopupKeys() == null || isShowingPopupKeysPanel()) return false;
+        mLastX = key.getX() + key.getWidth() / 2;
+        mLastY = key.getY() + key.getHeight() / 2;
+        onLongPressed(key);
+        if (!isShowingPopupKeysPanel() || mPopupKeysKeyboardView.getVisibility() != VISIBLE
+                || mPopupKeysKeyboardView.getKeyboard() == null) return false;
+        // start on the popup key closest to the parent key
+        final int x = mPopupKeysKeyboardView.translateX(mLastX);
+        Key best = null;
+        for (final Key k : mPopupKeysKeyboardView.getKeyboard().getSortedKeys()) {
+            if (best == null || k.getY() > best.getY() || (k.getY() == best.getY()
+                    && Math.abs(k.getX() + k.getWidth() / 2 - x) < Math.abs(best.getX() + best.getWidth() / 2 - x))) best = k;
+        }
+        selectHardwarePopupKey(best);
+        return best != null;
+    }
+
+    private void selectHardwarePopupKey(final Key key) {
+        if (key == null) return;
+        mHardwarePopupKey = key;
+        mPopupKeysKeyboardView.setHardwareSelectedKey(key);
+        mPopupKeysKeyboardView.onMoveEvent(key.getX() + key.getWidth() / 2, key.getY() + key.getHeight() / 2, mPointerId, 0);
+    }
+
+    /** dx, dy: -1, 0 or 1 */
+    public void moveInHardwarePopup(final int dx, final int dy) {
+        if (!isShowingPopupKeysPanel() || mHardwarePopupKey == null || mPopupKeysKeyboardView.getKeyboard() == null) return;
+        final Key current = mHardwarePopupKey;
+        Key best = null;
+        for (final Key k : mPopupKeysKeyboardView.getKeyboard().getSortedKeys()) {
+            if (k == current) continue;
+            final int kx = k.getX() - current.getX(), ky = k.getY() - current.getY();
+            if (dx != 0 && (ky != 0 || Integer.signum(kx) != dx)) continue;
+            if (dy != 0 && Integer.signum(ky) != dy) continue;
+            if (best == null) { best = k; continue; }
+            final int bx = best.getX() - current.getX(), by = best.getY() - current.getY();
+            if (Math.abs(ky) < Math.abs(by) || (Math.abs(ky) == Math.abs(by) && Math.abs(kx) < Math.abs(bx))) best = k;
+        }
+        selectHardwarePopupKey(best);
+    }
+
+    /** enters the selected popup key and closes the popup */
+    public void commitHardwarePopup() {
+        if (isShowingPopupKeysPanel() && mHardwarePopupKey != null) {
+            final Key key = mHardwarePopupKey;
+            mPopupKeysKeyboardView.onUpEvent(key.getX() + key.getWidth() / 2, key.getY() + key.getHeight() / 2, mPointerId, 0);
+        }
+        dismissHardwarePopup();
+    }
+
+    public void dismissHardwarePopup() {
+        mHardwarePopupKey = null;
+        mPopupKeysKeyboardView.setHardwareSelectedKey(null);
+        dismissPopupKeysPanel();
+    }
+    // ---- [PROTO-emoji-nav] end ----
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         final Keyboard keyboard = getKeyboard();

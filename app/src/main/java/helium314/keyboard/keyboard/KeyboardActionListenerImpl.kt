@@ -69,6 +69,23 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     }
 
     override fun onKeyUp(keyCode: Int, keyEvent: KeyEvent): Boolean {
+        debugLogKey("up", keyEvent) // [DEBUG-k7c2] temporary
+        if (protoEmojiChordKeyDown && keyEvent.keyCode == KeyEvent.KEYCODE_K) { // [PROTO-emoji]
+            protoEmojiChordKeyDown = false
+            return true
+        }
+        if (protoLanguageSwitchKeyDown && keyEvent.keyCode == KeyEvent.KEYCODE_SPACE) { // [PROTO-lang-switch]
+            protoLanguageSwitchKeyDown = false
+            return true
+        }
+        if (protoNavKeysDown.remove(keyEvent.keyCode)) { // [PROTO-emoji-nav]
+            if (keyEvent.keyCode == KeyEvent.KEYCODE_ENTER) { // [DEBUG-k7c2] temporary
+                keyboardSwitcher.debugLogConnection("before enter up")
+                latinIME.mHandler.postDelayed({ keyboardSwitcher.debugLogConnection("400ms after enter up") }, 400)
+            }
+            keyboardSwitcher.onHardwareKeyUpInEmojiView(keyEvent)
+            return true
+        }
         emojiAltPhysicalKeyDetector.onKeyUp(keyEvent)
         if (!settings.current.mEnableHardwareKeyboard)
             return false
@@ -77,10 +94,81 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         return inputLogic.mCurrentlyPressedHardwareKeys.remove(keyIdentifier)
     }
 
+    private var protoEmojiChordKeyDown = false // [PROTO-emoji]
+    private val protoNavKeysDown = HashSet<Int>() // [PROTO-emoji-nav]
+    private var protoLanguageSwitchKeyDown = false // [PROTO-lang-switch]
+
+    // [PROTO-lang-switch] Switches to the first other enabled keyboard, if there is one. This does not use
+    // switchToNextInputMethod, because the system's "next" can be another of the subtypes it knows for this keyboard,
+    // and then nothing visible happens.
+    private fun protoSwitchToOtherKeyboard(beforeSwitch: () -> Unit): Boolean {
+        val imm = RichInputMethodManager.getInstance().inputMethodManager
+        val others = imm.enabledInputMethodList.filter { it.packageName != latinIME.packageName }
+        // prefer real keyboards: voice input and similar have only auxiliary subtypes, or none at all
+        val other = others.firstOrNull { imi -> (0 until imi.subtypeCount).any { !imi.getSubtypeAt(it).isAuxiliary } }
+            ?: return false
+        beforeSwitch()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            latinIME.switchInputMethod(other.id)
+            return true
+        }
+        return with(helium314.keyboard.compat.ImeCompat) { latinIME.switchInputMethod() }
+    }
+
+    // [DEBUG-k7c2] temporary: find out what the special keys of a hardware keyboard send.
+    // Keys that type a character are not identified, so typed text does not end up in the log.
+    private fun debugLogKey(action: String, e: KeyEvent) {
+        val key = if (e.unicodeChar != 0 && !KeyEvent.isModifierKey(e.keyCode)) "<printing key>"
+            else "${KeyEvent.keyCodeToString(e.keyCode)}(${e.keyCode})"
+        helium314.keyboard.latin.utils.Log.i("HeliKeyDebug", "[DEBUG-k7c2] $action $key scan=${e.scanCode} " +
+            "meta=0x${e.metaState.toString(16)} repeat=${e.repeatCount} flags=0x${e.flags.toString(16)} " +
+            "source=0x${e.source.toString(16)} device=${e.device?.name}")
+    }
+
     override fun onKeyDown(keyCode: Int, keyEvent: KeyEvent): Boolean {
+        debugLogKey("down", keyEvent) // [DEBUG-k7c2] temporary
+        // the detector must see every key down: a key pressed while Alt is held cancels its "Alt alone" toggle
         emojiAltPhysicalKeyDetector.onKeyDown(keyEvent)
+        // [PROTO-emoji] the Clicks Power Keyboard sends Left Alt + K (as one chord) for its emoji shortcut
+        if (keyEvent.keyCode == KeyEvent.KEYCODE_K && keyEvent.isAltPressed && settings.current.mEnableEmojiAltPhysicalKey) {
+            if (keyEvent.repeatCount == 0) {
+                protoEmojiChordKeyDown = true
+                keyboardSwitcher.onToggleKeyboard(KeyboardSwitcher.KeyboardSwitchState.EMOJI)
+                keyboardSwitcher.highlightFirstEmoji() // [PROTO-emoji-nav]
+            }
+            return true
+        }
+        // [PROTO-emoji-nav] arrows and enter drive the emoji view while it is open
+        if (keyboardSwitcher.onHardwareKeyInEmojiView(keyEvent)) {
+            protoNavKeysDown.add(keyEvent.keyCode)
+            return true
+        }
         if (!settings.current.mEnableHardwareKeyboard)
             return false
+
+        // [PROTO-lang-switch] Ctrl+Space (Shift for backwards) walks through the languages of this keyboard. After the
+        // last one it hands over to the first other enabled keyboard that is a real keyboard, if there is one (further
+        // keyboards are not reached this way). Without another keyboard it wraps around to the first language.
+        if (keyEvent.keyCode == KeyEvent.KEYCODE_SPACE && keyEvent.isCtrlPressed && !keyEvent.isAltPressed && !keyEvent.isMetaPressed) {
+            val subtypes = SubtypeSettings.getEnabledSubtypes(true)
+            if (subtypes.size > 1) { // with a single language there is nothing to switch, leave the shortcut to the system
+                if (keyEvent.repeatCount == 0) {
+                    val current = subtypes.indexOf(RichInputMethodManager.getInstance().currentSubtype.rawSubtype)
+                    val nextIndex = current + if (keyEvent.isShiftPressed) -1 else 1
+                    val leavesList = nextIndex !in subtypes.indices
+                    val next = subtypes[nextIndex.mod(subtypes.size)]
+                    // start from the other end of the list next time we are selected
+                    val movedOn = leavesList && protoSwitchToOtherKeyboard { keyboardSwitcher.switchToSubtype(next) }
+                    if (!movedOn) {
+                        keyboardSwitcher.switchToSubtype(next)
+                        // without the space bar there is nothing that shows the current language
+                        keyboardSwitcher.showLanguageToast(with(helium314.keyboard.latin.utils.SubtypeLocaleUtils) { next.displayName() })
+                    }
+                }
+                protoLanguageSwitchKeyDown = true
+                return true
+            }
+        }
 
         val event: Event
         if (settings.current.mLocale.language == "ko") { // todo: this does not appear to be the right place
@@ -100,6 +188,8 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     }
 
     override fun onCodeInput(primaryCode: Int, x: Int, y: Int, isKeyRepeat: Boolean) {
+        if (keyboardSwitcher.isShowingEmojiPalettes) // [DEBUG-k7c2] temporary
+            helium314.keyboard.latin.utils.Log.i("HeliKeyDebug", "[DEBUG-k7c2] onCodeInput emojiOrOther=${primaryCode > 0xFF || primaryCode < 0} softMeta=0x${metaState.toString(16)}")
         when (primaryCode) {
             KeyCode.TOGGLE_AUTOCORRECT -> return settings.toggleAutoCorrect()
             KeyCode.TOGGLE_INCOGNITO_MODE -> {
@@ -150,7 +240,11 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         metaAfterCodeInput(primaryCode)
     }
 
-    override fun onTextInput(text: String?) = latinIME.onTextInput(text)
+    override fun onTextInput(text: String?) {
+        if (keyboardSwitcher.isShowingEmojiPalettes) // [DEBUG-k7c2] temporary
+            helium314.keyboard.latin.utils.Log.i("HeliKeyDebug", "[DEBUG-k7c2] onTextInput len=${text?.length}")
+        latinIME.onTextInput(text)
+    }
 
     override fun onContent(content: InputContentInfoCompat) {
         val editorInfo = latinIME.currentInputEditorInfo

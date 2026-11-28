@@ -315,13 +315,72 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         return true
     }
 
+    // ---- [PROTO-strip-swipe] start ----
+    // When only the toolbar is shown (hardware keyboard), there is no space bar to swipe on. So a horizontal swipe on
+    // the strip does what a horizontal swipe on the space bar does (by default: move the cursor).
+    private var swipeDownX = 0f
+    private var swipeDownY = 0f
+    private var swipeStartX = 0f
+    private var inSpaceSwipe = false
+    private var spaceSwipeDone = false // for actions that should only happen once per swipe
+    private val swipeSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private val swipeStep = 10.dpToPx(resources) // same as for the space bar, see PointerTracker.sPointerStep
+
+    private fun canStartSpaceSwipe() = Settings.getInstance().readShowToolbarOnly()
+        && Settings.getValues().mSpaceSwipeHorizontal != helium314.keyboard.keyboard.KeyboardActionListener.SwipeAction.NONE
+        && toolbarContainer.visibility != VISIBLE // the expanded toolbar scrolls horizontally
+        && !isExternalSuggestionVisible // clipboard / inline suggestions may scroll horizontally
+        && !isShowingMoreSuggestionPanel
+
+    /** @return whether the touch is (now) a space swipe */
+    private fun trackSpaceSwipe(me: MotionEvent): Boolean {
+        val keyboardActionListener = (listener as? helium314.keyboard.latin.LatinIME)?.mKeyboardActionListener ?: return false
+        when (me.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                swipeDownX = me.x
+                swipeDownY = me.y
+                inSpaceSwipe = false
+                spaceSwipeDone = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!inSpaceSwipe) {
+                    val dx = me.x - swipeDownX
+                    val dy = me.y - swipeDownY
+                    if (abs(dx) > swipeSlop && abs(dx) > 2 * abs(dy) && canStartSpaceSwipe()) {
+                        inSpaceSwipe = true
+                        swipeStartX = me.x
+                    }
+                } else if (!spaceSwipeDone) {
+                    val steps = ((me.x - swipeStartX) / swipeStep).toInt()
+                    if (steps != 0 && keyboardActionListener.onHorizontalSpaceSwipe(steps)) {
+                        swipeStartX += steps * swipeStep
+                        val action = Settings.getValues().mSpaceSwipeHorizontal
+                        spaceSwipeDone = action != helium314.keyboard.keyboard.KeyboardActionListener.SwipeAction.MOVE_CURSOR
+                            && action != helium314.keyboard.keyboard.KeyboardActionListener.SwipeAction.SWITCH_LANGUAGE
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (inSpaceSwipe) {
+                    keyboardActionListener.onEndSpaceSwipe()
+                    inSpaceSwipe = false
+                    return true // this event still belongs to the swipe
+                }
+            }
+        }
+        return inSpaceSwipe
+    }
+    // ---- [PROTO-strip-swipe] end ----
+
     override fun onInterceptTouchEvent(motionEvent: MotionEvent): Boolean {
         // Detecting sliding up finger to show MoreSuggestionsView.
-        return moreSuggestionsView.shouldInterceptTouchEvent(motionEvent)
+        if (moreSuggestionsView.shouldInterceptTouchEvent(motionEvent)) return true
+        return trackSpaceSwipe(motionEvent) // [PROTO-strip-swipe]
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(motionEvent: MotionEvent): Boolean {
+        if (trackSpaceSwipe(motionEvent)) return true // [PROTO-strip-swipe]
         moreSuggestionsView.touchEvent(motionEvent)
         return true
     }

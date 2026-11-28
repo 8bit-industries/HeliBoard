@@ -52,6 +52,7 @@ import helium314.keyboard.latin.utils.LanguageOnSpacebarUtils
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.RecapitalizeMode
 import helium314.keyboard.latin.utils.ResourceUtils
+import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.SubtypeUtilsAdditional.createDefaultSubtype
 import helium314.keyboard.latin.utils.ToolbarMode
 import helium314.keyboard.latin.utils.dpToPx
@@ -122,8 +123,12 @@ class KeyboardSwitcher private constructor() {
         else -> KeyboardSwitchState.OTHER
     }
 
+    // [PROTO-lang-switch] set when the keyboard service is created, which is also when the user switched to this keyboard
+    private var showLanguageOnNextShow = false
+
     private fun initInternal(latinIme: LatinIME) {
         latinIME = latinIme
+        showLanguageOnNextShow = true
         richImm = RichInputMethodManager.getInstance()
         state = KeyboardState(SwitchActions())
         isHardwareAcceleratedDrawingEnabled = latinIME.enableHardwareAcceleration()
@@ -272,6 +277,29 @@ class KeyboardSwitcher private constructor() {
         insetsUpdater.setInsets(outInsets, inputView.root)
     }
 
+    // [PROTO-emoji-nav]
+    fun onHardwareKeyInEmojiView(keyEvent: android.view.KeyEvent): Boolean =
+        isShowingEmojiPalettes && emojiPalettes?.onHardwareKeyDown(keyEvent) == true
+
+    // [PROTO-emoji-nav]
+    fun onHardwareKeyUpInEmojiView(keyEvent: android.view.KeyEvent) {
+        if (isShowingEmojiPalettes) emojiPalettes?.onHardwareKeyUp(keyEvent)
+    }
+
+    // [DEBUG-k7c2] temporary: state of the text field connection, without any of its text
+    fun debugLogConnection(label: String) {
+        val ei = latinIME.currentInputEditorInfo
+        val ic = latinIME.currentInputConnection
+        Log.i("HeliKeyDebug", "[DEBUG-k7c2] conn $label ic=${ic != null} " +
+            "textBeforeLen=${ic?.getTextBeforeCursor(200, 0)?.length} app=${ei?.packageName} inputType=0x${ei?.inputType?.toString(16)} " +
+            "locked=${Settings.getValues().mIsLocked} emojiShown=$isShowingEmojiPalettes")
+    }
+
+    // [PROTO-emoji-nav] highlight the first emoji once the view is laid out
+    fun highlightFirstEmoji() {
+        emojiPalettes?.let { it.postDelayed({ if (it.isShown) it.highlightFirstKey() }, 150) }
+    }
+
     private fun hasSuggestionStripView() = Settings.getValues().mToolbarMode != ToolbarMode.HIDDEN && !latinIME.isEmojiSearch
 
     fun loadKeyboard(
@@ -306,6 +334,15 @@ class KeyboardSwitcher private constructor() {
     }
 
     fun onWindowShown() {
+        // [PROTO-lang-switch] without the space bar nothing shows the language we start with after switching to this keyboard
+        if (showLanguageOnNextShow) {
+            showLanguageOnNextShow = false
+            if (Settings.getInstance().readShowToolbarOnly() && SubtypeSettings.getEnabledSubtypes(true).size > 1) {
+                inputView?.root?.post {
+                    showLanguageToast(with(helium314.keyboard.latin.utils.SubtypeLocaleUtils) { richImm.currentSubtype.rawSubtype.displayName() })
+                }
+            }
+        }
         if (Settings.getValues().mIsFloatingKeyboard)
             inputView?.let { FloatingKeyboardUtils.setFloating(it.root) }
     }
@@ -428,25 +465,119 @@ class KeyboardSwitcher private constructor() {
     }
 
     // Displays a toast-like message with the provided text for a specified duration.
-    private fun showFakeToast(text: String, timeMillis: Int) {
-        val fakeToast = inputView?.fakeToast?.root ?: return
-        if (fakeToast.isVisible) return
+    // [PROTO-toast-stack] container for the fake toasts, a child of the input view
+    private var fakeToastStack: android.widget.LinearLayout? = null
 
-        val appIcon = fakeToast.compoundDrawables[0]
-        if (appIcon != null) {
-            val bound = fakeToast.lineHeight
-            appIcon.setBounds(0, 0, bound, bound)
-            fakeToast.setCompoundDrawables(appIcon, null, null, null)
+    // [PROTO-toast-stack] top of the app's text field on screen (or of the cursor line if the app does not report the
+    // field), null if the app does not tell us
+    private var editorTopOnScreen: Int? = null
+
+    fun onCursorAnchorInfo(info: android.view.inputmethod.CursorAnchorInfo?) {
+        editorTopOnScreen = editorTopOnScreen(info)
+        if (fakeToastStack?.childCount != 0) positionFakeToastStack() // move toasts that are already showing
+    }
+
+    private fun editorTopOnScreen(info: android.view.inputmethod.CursorAnchorInfo?): Int? {
+        if (info == null) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            info.editorBoundsInfo?.editorBounds?.let {
+                val bounds = android.graphics.RectF(it)
+                info.matrix.mapRect(bounds)
+                return bounds.top.toInt()
+            }
         }
-        fakeToast.text = text
-        fakeToast.isGone = false
-        fakeToast.bringToFront()
-        fakeToast.startAnimation(AnimationUtils.loadAnimation(latinIME, R.anim.fade_in))
+        if (info.insertionMarkerTop.isNaN()) return null
+        val point = floatArrayOf(if (info.insertionMarkerHorizontal.isNaN()) 0f else info.insertionMarkerHorizontal, info.insertionMarkerTop)
+        info.matrix.mapPoints(point)
+        // we only know the cursor line, assume some padding above it
+        return (point[1] - 12 * latinIME.resources.displayMetrics.density).toInt()
+    }
+    private val fakeToastHides = java.util.WeakHashMap<View, Runnable>()
 
-        fakeToast.postDelayed({
-            fakeToast.startAnimation(AnimationUtils.loadAnimation(latinIME, R.anim.fade_out))
-            fakeToast.isGone = true
-        }, timeMillis.toLong())
+    /** [PROTO-toast-stack] Shows the current language. There is only one such toast: a new one replaces the text of the one showing. */
+    fun showLanguageToast(text: String) {
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) showToast(text, true)
+        else showFakeToast(text, 2000, FAKE_TOAST_SLOT_LANGUAGE)
+    }
+
+    // [PROTO-toast-stack] Toasts start above the app's text field if we know where it is, so they don't cover what is
+    // being typed. A text field that reaches far up (e.g. a full screen editor) can't be avoided, then they start right
+    // above the keyboard / toolbar. Also called when the app reports a new position while toasts are showing.
+    private fun positionFakeToastStack() {
+        val inputView = inputView ?: return
+        val root = inputView.root
+        val stack = fakeToastStack?.takeIf { it.parent === root } ?: return
+        val lp = stack.layoutParams as android.widget.FrameLayout.LayoutParams
+        val gap = (12 * root.resources.displayMetrics.density).toInt()
+        val aboveKeyboard = inputView.keyboardFrame.height + gap
+        val aboveEditor = editorTopOnScreen?.let { top ->
+            val rootOnScreen = IntArray(2).also { root.getLocationOnScreen(it) }
+            root.height - (top - rootOnScreen[1]) + gap
+        }
+        val margin = if (aboveEditor != null && aboveEditor > aboveKeyboard && aboveEditor < root.height * 0.6f) aboveEditor
+            else aboveKeyboard
+        if (lp.bottomMargin != margin) {
+            lp.bottomMargin = margin
+            stack.layoutParams = lp
+        }
+    }
+
+    // [PROTO-toast-stack] Toasts stack upwards from where positionFakeToastStack puts them, each disappears after its own time.
+    // A toast with a slot exists only once, is updated in place and stays closest to the keyboard; all others stack
+    // on top of it, the newest lowest. The input view is as high as the window (the whole screen), which is why the
+    // single toast used to end up in the center of the screen.
+    private fun showFakeToast(text: String, timeMillis: Int, slot: String? = null) {
+        val inputView = inputView ?: return
+        val root = inputView.root
+        val density = root.resources.displayMetrics.density
+        val stack = fakeToastStack?.takeIf { it.parent === root } ?: android.widget.LinearLayout(root.context).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            root.addView(this, android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ))
+            fakeToastStack = this
+        }
+        positionFakeToastStack()
+        val children = (0 until stack.childCount).map { stack.getChildAt(it) }
+        val existing = if (slot == null) null else children.firstOrNull { it.tag == slot } as? android.widget.TextView
+        val toast = existing ?: (LayoutInflater.from(root.context).inflate(R.layout.fake_toast, stack, false) as android.widget.TextView).also { toast ->
+            (toast.layoutParams as android.widget.LinearLayout.LayoutParams).let { lp ->
+                lp.gravity = Gravity.CENTER_HORIZONTAL
+                lp.bottomMargin = (6 * density).toInt()
+            }
+            val appIcon = toast.compoundDrawables[0] ?: toast.compoundDrawablesRelative[0]
+            if (appIcon != null) {
+                val bound = toast.lineHeight
+                appIcon.setBounds(0, 0, bound, bound)
+                toast.setCompoundDrawables(appIcon, null, null, null)
+            }
+            toast.tag = slot
+            toast.isGone = false
+            if (slot == null) {
+                // drop the oldest toast without slot if there are too many, then add above the ones with slot
+                val withoutSlot = children.filter { it.tag == null }
+                if (withoutSlot.size >= MAX_FAKE_TOASTS) stack.removeView(withoutSlot.first())
+                stack.addView(toast, (0 until stack.childCount).count { stack.getChildAt(it).tag == null })
+            } else {
+                stack.addView(toast)
+            }
+            toast.startAnimation(AnimationUtils.loadAnimation(latinIME, R.anim.fade_in))
+        }
+        toast.text = text
+        stack.bringToFront()
+
+        fakeToastHides.remove(toast)?.let { toast.removeCallbacks(it) }
+        val hide = Runnable {
+            fakeToastHides.remove(toast)
+            if (toast.parent === stack) {
+                toast.startAnimation(AnimationUtils.loadAnimation(latinIME, R.anim.fade_out))
+                stack.removeView(toast)
+            }
+        }
+        fakeToastHides[toast] = hide
+        toast.postDelayed(hide, timeMillis.toLong())
     }
 
     fun setBackgroundGatheringIndicator(enabled: Boolean, hasData: Boolean, saving: Boolean) {
@@ -702,6 +833,8 @@ class KeyboardSwitcher private constructor() {
     }
 
     companion object {
+        private const val MAX_FAKE_TOASTS = 3 // [PROTO-toast-stack]
+        private const val FAKE_TOAST_SLOT_LANGUAGE = "language" // [PROTO-toast-stack]
         private val TAG = KeyboardSwitcher::class.java.simpleName
         private const val EXTENDED_TOUCHABLE_REGION_HEIGHT = 100
 

@@ -416,7 +416,174 @@ public final class EmojiPalettesView extends LinearLayout
         // setting width does not do anything, so we have some workaround in EmojiCategoryPageIndicatorView
     }
 
+    // ---- [PROTO-emoji-nav] start: navigate the emoji view with a hardware keyboard ----
+    // The IME window can't take real focus, so this keeps its own "highlighted" key, drawn with a rounded accent background.
+    private Key mHwKey;
+    private EmojiPageKeyboardView mHwKeyView;
+    private int mHwPage = -1; // adapter position of the page containing mHwKey, in the current category
+
+    private RecyclerView getCurrentEmojiList() {
+        final View page = ((RecyclerView) mPager.getChildAt(0)).getLayoutManager().findViewByPosition(mPager.getCurrentItem());
+        return page == null ? null : page.findViewById(R.id.emoji_keyboard_list);
+    }
+
+    private EmojiPageKeyboardView getPageView(final RecyclerView list, final int page) {
+        final RecyclerView.ViewHolder holder = list.findViewHolderForAdapterPosition(page);
+        return holder instanceof EmojiPalettesAdapter.ViewHolder ? ((EmojiPalettesAdapter.ViewHolder) holder).getKeyboardView() : null;
+    }
+
+    public void clearHardwareHighlight() {
+        removeCallbacks(mHwLongPress);
+        mHwEnterPending = false;
+        if (mHwKeyView != null) {
+            mHwKeyView.dismissHardwarePopup();
+            mHwKeyView.setHardwareHighlightKey(null);
+        }
+        mHwKey = null;
+        mHwKeyView = null;
+        mHwPage = -1;
+    }
+
+    private void highlight(final RecyclerView list, final int page, final EmojiPageKeyboardView view, final Key key) {
+        clearHardwareHighlight();
+        mHwKey = key;
+        mHwKeyView = view;
+        mHwPage = page;
+        view.setHardwareHighlightKey(key);
+        list.requestChildRectangleOnScreen(view,
+                new android.graphics.Rect(key.getX(), key.getY(), key.getX() + key.getWidth(), key.getY() + key.getHeight()), true);
+    }
+
+    /** Highlights the first emoji that is currently visible. */
+    public void highlightFirstKey() {
+        final RecyclerView list = getCurrentEmojiList();
+        if (list == null) return;
+        final int page = Math.max(0, ((LinearLayoutManager) list.getLayoutManager()).findFirstVisibleItemPosition());
+        final EmojiPageKeyboardView view = getPageView(list, page);
+        if (view == null || view.getKeyboard() == null) return;
+        final java.util.List<Key> keys = view.getKeyboard().getSortedKeys();
+        if (!keys.isEmpty()) highlight(list, page, view, keys.get(0));
+    }
+
+    // moves to another page of the current category, the page may need to be scrolled into view first
+    private void highlightInPage(final RecyclerView list, final int page, final int x, final boolean fromTop, final boolean retry) {
+        final EmojiPageKeyboardView view = getPageView(list, page);
+        if (view == null || view.getKeyboard() == null) {
+            if (!retry) return;
+            list.scrollToPosition(page);
+            list.post(() -> highlightInPage(list, page, x, fromTop, false));
+            return;
+        }
+        Key best = null;
+        for (final Key k : view.getKeyboard().getSortedKeys()) {
+            if (best == null) { best = k; continue; }
+            final boolean betterRow = fromTop ? k.getY() < best.getY() : k.getY() > best.getY();
+            final boolean sameRow = k.getY() == best.getY();
+            if (betterRow || (sameRow && Math.abs(k.getX() - x) < Math.abs(best.getX() - x))) best = k;
+        }
+        if (best != null) highlight(list, page, view, best);
+    }
+
+    private boolean mHwEnterPending; // enter is down, and neither entered an emoji nor opened the popup yet
+    private final Runnable mHwLongPress = () -> {
+        if (!mHwEnterPending || mHwKey == null || mHwKeyView == null) return;
+        if (mHwKeyView.showPopupForHardwareKey(mHwKey)) mHwEnterPending = false; // otherwise the emoji is entered on key up
+    };
+
+    /** Enter is handled on key up, because holding it opens the popup with variants (like a long press on the emoji). */
+    public void onHardwareKeyUp(final android.view.KeyEvent event) {
+        final int keyCode = event.getKeyCode();
+        if (keyCode != android.view.KeyEvent.KEYCODE_ENTER && keyCode != android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+                && keyCode != android.view.KeyEvent.KEYCODE_DPAD_CENTER) return;
+        removeCallbacks(mHwLongPress);
+        if (!mHwEnterPending) return;
+        mHwEnterPending = false;
+        if (mHwKey == null) return;
+        helium314.keyboard.latin.utils.Log.i("HeliKeyDebug", "[DEBUG-k7c2] nav enter code=" + mHwKey.getCode()
+                + " hasText=" + (mHwKey.getOutputText() != null) + " listener=" + mKeyboardActionListener.getClass().getSimpleName());
+        onReleaseKey(mHwKey);
+    }
+
+    /** @return whether the key was used for navigating the emoji view */
+    public boolean onHardwareKeyDown(final android.view.KeyEvent event) {
+        final int keyCode = event.getKeyCode();
+        if (mHwKeyView != null && mHwKeyView.isShowingPopupKeysPanel()) { // popup with variants is open
+            switch (keyCode) {
+                case android.view.KeyEvent.KEYCODE_DPAD_LEFT -> mHwKeyView.moveInHardwarePopup(-1, 0);
+                case android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> mHwKeyView.moveInHardwarePopup(1, 0);
+                case android.view.KeyEvent.KEYCODE_DPAD_UP -> mHwKeyView.moveInHardwarePopup(0, -1);
+                case android.view.KeyEvent.KEYCODE_DPAD_DOWN -> mHwKeyView.moveInHardwarePopup(0, 1);
+                case android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER, android.view.KeyEvent.KEYCODE_DPAD_CENTER -> {
+                    if (event.getRepeatCount() == 0) mHwKeyView.commitHardwarePopup();
+                }
+                default -> mHwKeyView.dismissHardwarePopup(); // any other key closes the popup
+            }
+            return true;
+        }
+        final boolean isMove = keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT || keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+                || keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP || keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN;
+        final boolean isSelect = keyCode == android.view.KeyEvent.KEYCODE_ENTER || keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+                || keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER;
+        if (keyCode == android.view.KeyEvent.KEYCODE_TAB) { // tab / shift+tab: next / previous category
+            if (event.getRepeatCount() == 0) {
+                final var categories = mEmojiCategory.getShownCategories();
+                final int count = categories.size();
+                final int next = (mPager.getCurrentItem() + (event.isShiftPressed() ? count - 1 : 1)) % count;
+                clearHardwareHighlight();
+                setCurrentCategory(categories.get(next).getCategory(), false);
+                postDelayed(this::highlightFirstKey, 350); // after the page change animation
+            }
+            return true;
+        }
+        if (!isMove && !isSelect) return false;
+        final RecyclerView list = getCurrentEmojiList();
+        helium314.keyboard.latin.utils.Log.i("HeliKeyDebug", "[DEBUG-k7c2] nav keyCode=" + keyCode + " list=" + (list != null)
+                + " hwKey=" + (mHwKey != null) + " view=" + (mHwKeyView != null)
+                + " attached=" + (mHwKeyView != null && mHwKeyView.isAttachedToWindow())
+                + " kbd=" + (mHwKeyView != null && mHwKeyView.getKeyboard() != null)
+                + " contains=" + (mHwKeyView != null && mHwKeyView.getKeyboard() != null && mHwKeyView.getKeyboard().getSortedKeys().contains(mHwKey))
+                + " page=" + mHwPage + " category=" + mEmojiCategory.getCurrentCategory());
+        if (list == null) return false;
+        if (mHwKey == null || mHwKeyView == null || !mHwKeyView.isAttachedToWindow() || mHwKeyView.getKeyboard() == null
+                || !mHwKeyView.getKeyboard().getSortedKeys().contains(mHwKey)) {
+            highlightFirstKey(); // nothing highlighted yet (or it got lost): the first key press only shows the highlight
+            return true;
+        }
+        if (isSelect) {
+            if (event.getRepeatCount() == 0) {
+                mHwEnterPending = true;
+                removeCallbacks(mHwLongPress);
+                postDelayed(mHwLongPress, Settings.getValues().mKeyLongpressTimeout);
+            }
+            return true;
+        }
+        final java.util.List<Key> keys = mHwKeyView.getKeyboard().getSortedKeys();
+        final int index = keys.indexOf(mHwKey);
+        final int pageCount = list.getAdapter() == null ? 0 : list.getAdapter().getItemCount();
+        if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT || keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
+            final int next = index + (keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+            if (next >= 0 && next < keys.size()) highlight(list, mHwPage, mHwKeyView, keys.get(next));
+            else if (next < 0 && mHwPage > 0) highlightInPage(list, mHwPage - 1, Integer.MAX_VALUE, false, true);
+            else if (next >= keys.size() && mHwPage < pageCount - 1) highlightInPage(list, mHwPage + 1, 0, true, true);
+            return true;
+        }
+        final boolean down = keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN;
+        Key best = null; // nearest key in the next row in that direction, preferring the same column
+        for (final Key k : keys) {
+            if (down ? k.getY() <= mHwKey.getY() : k.getY() >= mHwKey.getY()) continue;
+            if (best == null) { best = k; continue; }
+            final int dy = Math.abs(k.getY() - mHwKey.getY()), bestDy = Math.abs(best.getY() - mHwKey.getY());
+            if (dy < bestDy || (dy == bestDy && Math.abs(k.getX() - mHwKey.getX()) < Math.abs(best.getX() - mHwKey.getX()))) best = k;
+        }
+        if (best != null) highlight(list, mHwPage, mHwKeyView, best);
+        else if (down && mHwPage < pageCount - 1) highlightInPage(list, mHwPage + 1, mHwKey.getX(), true, true);
+        else if (!down && mHwPage > 0) highlightInPage(list, mHwPage - 1, mHwKey.getX(), false, true);
+        return true;
+    }
+    // ---- [PROTO-emoji-nav] end ----
+
     public void stopEmojiPalettes() {
+        clearHardwareHighlight(); // [PROTO-emoji-nav]
         if (!initialized) return;
         getRecentsKeyboard().flushPendingRecentKeys();
     }

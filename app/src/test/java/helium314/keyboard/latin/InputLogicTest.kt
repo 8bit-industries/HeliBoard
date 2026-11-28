@@ -106,6 +106,19 @@ class InputLogicTest {
         handleMessages()
     }
 
+    // ctrl+space has no unicode char, and must not end up as dead key with an invalid code point
+    @Test fun hardwareKeyWithoutCodePointIsNotHandled() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("")
+        // Robolectric returns the space character even when ctrl is pressed, so mock what a device returns
+        val event = Mockito.mock(KeyEvent::class.java)
+        Mockito.`when`(event.keyCode).thenReturn(KeyEvent.KEYCODE_SPACE)
+        Mockito.`when`(event.metaState).thenReturn(KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
+        Mockito.`when`(event.unicodeChar).thenReturn(0)
+        assertEquals(false, latinIME.onKeyDown(KeyEvent.KEYCODE_SPACE, event))
+        assertEquals("", text)
+    }
+
     @Test fun delete() {
         setText("hello there ")
         functionalKeyPress(KeyCode.DELETE)

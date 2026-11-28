@@ -754,8 +754,16 @@ public class LatinIME extends InputMethodService implements
         onCurrentInputMethodSubtypeChanged(subtype);
     }
 
+    // [PROTO-toast-stack] the app tells us where its text field / cursor is, so toasts can avoid covering it
+    @Override
+    public void onUpdateCursorAnchorInfo(final android.view.inputmethod.CursorAnchorInfo info) {
+        super.onUpdateCursorAnchorInfo(info);
+        mKeyboardSwitcher.onCursorAnchorInfo(info);
+    }
+
     private void onStartInputInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInput(editorInfo, restarting);
+        if (!restarting) mKeyboardSwitcher.onCursorAnchorInfo(null); // [PROTO-toast-stack] new text field, old position is invalid
 
         RichInputMethodSubtype subtypeForApp = editorInfo == null
             ? null

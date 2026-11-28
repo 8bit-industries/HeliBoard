@@ -65,6 +65,29 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
                 R.dimen.config_popup_keys_keyboard_slide_allowance));
     }
 
+    // ---- [PROTO-emoji-nav] start: key selected with a hardware keyboard gets the same look as the selected emoji ----
+    private Key mHardwareSelectedKey;
+    private final android.graphics.Paint mHardwareSelectionPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+    public void setHardwareSelectedKey(final Key key) {
+        final Key old = mHardwareSelectedKey;
+        mHardwareSelectedKey = key;
+        if (old != null) invalidateKey(old);
+        if (key != null) invalidateKey(key);
+    }
+
+    @Override
+    protected void onDrawKeyBackground(@NonNull final Key key, @NonNull final Canvas canvas,
+            @NonNull final android.graphics.drawable.Drawable background) {
+        if (key == mHardwareSelectedKey) {
+            helium314.keyboard.keyboard.emoji.EmojiPageKeyboardView.drawHardwareSelection(canvas, key.getDrawWidth(), key.getHeight(),
+                    getResources().getDisplayMetrics().density, mHardwareSelectionPaint);
+        } else {
+            super.onDrawKeyBackground(key, canvas, background);
+        }
+    }
+    // ---- [PROTO-emoji-nav] end ----
+
     @Override
     protected void onMeasure(final int widthMeasureSpec, final int heightMeasureSpec) {
         final Keyboard keyboard = getKeyboard();
