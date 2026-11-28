@@ -114,6 +114,16 @@ class InputLogicTest {
         assertEquals(0, keyboardSwitcherEvents.size)
     }
 
+    @Test fun hardwareKeyUpdatesShiftState() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hello")
+        shiftStateUpdates = 0
+        latinIME.onKeyDown(KeyEvent.KEYCODE_DEL, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+        assertEquals("hell", text)
+        assertEquals(1, shiftStateUpdates) // delete requires an immediate shift state update
+        handleMessages()
+    }
+
     @Test fun delete() {
         setText("hello there ")
         functionalKeyPress(KeyCode.DELETE)
@@ -752,6 +762,7 @@ class InputLogicTest {
         ShadowInputMethodService.reset()
         lastAddedWord = ""
         keyboardSwitcherEvents.clear()
+        shiftStateUpdates = 0
 
         // reset settings
         latinIME.prefs().edit { clear() }
@@ -955,6 +966,7 @@ private var currentScript = ScriptUtils.SCRIPT_LATIN
 private val messages = mutableListOf<Message>() // for latinIME / ShadowInputMethodService
 private val delayedMessages = mutableListOf<Message>() // for latinIME / ShadowInputMethodService
 private val keyboardSwitcherEvents = mutableListOf<Event>() // events that reached the software keyboard's layout state
+private var shiftStateUpdates = 0 // immediate shift state updates of the software keyboard
 
 // Shadows are handled by Robolectric. @Implementation overrides built-in functionality.
 // This is used for avoiding crashes (LocaleManagerCompat, InputMethodManager, KeyboardSwitcher)
@@ -995,12 +1007,20 @@ class ShadowKeyboardSwitcher {
         reflector(KeyboardSwitcherReflector::class.java, realKeyboardSwitcher)
             .onEvent(event, currentAutoCapsState, currentRecapitalizeState)
     }
+    @Implementation
+    fun updateShiftState(autoCapsFlags: Int, recapitalizeMode: RecapitalizeMode?) {
+        shiftStateUpdates++
+        reflector(KeyboardSwitcherReflector::class.java, realKeyboardSwitcher)
+            .updateShiftState(autoCapsFlags, recapitalizeMode)
+    }
 }
 
 @ForType(KeyboardSwitcher::class)
 interface KeyboardSwitcherReflector {
     @Direct
     fun onEvent(event: Event, currentAutoCapsState: Int, currentRecapitalizeState: RecapitalizeMode?)
+    @Direct
+    fun updateShiftState(autoCapsFlags: Int, recapitalizeMode: RecapitalizeMode?)
 }
 
 @Implements(DictionaryFacilitatorImpl::class)

@@ -1431,11 +1431,7 @@ public class LatinIME extends InputMethodService implements
         if (KeyCode.VOICE_INPUT == event.getKeyCode()) {
             mRichImm.switchToShortcutIme(this);
         }
-        final InputTransaction completeInputTransaction =
-                mInputLogic.onCodeInput(mSettings.getCurrent(), event,
-                        mKeyboardSwitcher.getKeyboardCapsMode(),
-                        mKeyboardSwitcher.getCurrentKeyboardScript(), mHandler);
-        updateStateAfterInputTransaction(completeInputTransaction);
+        onCodeInputAndUpdateState(event);
         mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
     }
 
@@ -1445,9 +1441,14 @@ public class LatinIME extends InputMethodService implements
      * layout state, which a hardware key must not drive.
      */
     public void onHardwareEvent(@NonNull final Event event) {
+        // TODO: the caps mode of the software keyboard is not necessarily correct for a hardware keyboard right now
+        onCodeInputAndUpdateState(event);
+    }
+
+    private void onCodeInputAndUpdateState(@NonNull final Event event) {
         final InputTransaction completeInputTransaction =
                 mInputLogic.onCodeInput(mSettings.getCurrent(), event,
-                        mKeyboardSwitcher.getKeyboardCapsMode(), // TODO: this is not necessarily correct for a hardware keyboard right now
+                        mKeyboardSwitcher.getKeyboardCapsMode(),
                         mKeyboardSwitcher.getCurrentKeyboardScript(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
     }
