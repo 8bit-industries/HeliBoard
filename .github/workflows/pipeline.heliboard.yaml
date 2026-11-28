@@ -5,26 +5,24 @@ name: HeliBoard
 # exactly as upstream has it, so this file and the job.*.yaml templates
 # beside it exist on `beta` and on the branches cut from it.
 #
-# Pull requests are scanned, tested and built. A merge to `beta` also signs
-# the release APK and publishes it as a GitHub Release, and so does a run
-# started by hand on any branch that has this file.
+# What a run produces depends on how it starts:
 #
-# One tag format for every branch, `beta` included:
+#   merge to beta, or by hand on beta   GitHub Release with the signed APK
+#   by hand on another branch           signed APK as a workflow artifact
+#   pull request                        unsigned APK as a workflow artifact
 #
-#   v<version>-8bit-<branch>.<counter>
+# Only `beta` is ever released. A branch is tried out from its artifact.
 #
-#   v4.2-8bit-beta.3                        Release
-#   v4.2-8bit-07-popups-position-stack.7    prerelease
+# Release tags:
+#
+#   v<version>-8bit-beta.<counter>      e.g. v4.2-8bit-beta.3
 #
 # <version>  the application's versionName, which is upstream's: the tag
 #            shows which upstream version the fork is on.
 # 8bit       marks the tag as ours; upstream's own tags (v4.2, ...) are in
 #            this repository too.
-# <branch>   the last path segment of the branch name, made tag-safe.
-# <counter>  the number of commits on top of upstream's release tag. The
-#            same rule everywhere: it moves when commits land on the branch
-#            or the branch is brought up to date with `beta`, and nothing
-#            else moves it.
+# <counter>  the number of commits on `beta` on top of upstream's release
+#            tag, so it goes up by one with every merge.
 #
 # So the same commit always gets the same version. Tags here cannot be moved
 # or deleted, and a run on a commit that is already released publishes
@@ -43,8 +41,8 @@ permissions:
   contents: read
 
 # A newer push to a pull request replaces the run of the older one. Every
-# other run is a release and gets a group of its own, so none is cancelled
-# and none waits behind another.
+# other run gets a group of its own, so a release is never cancelled and
+# never waits behind another.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -93,14 +91,13 @@ jobs:
   # this file, and nothing else repeats it.
   version:
     needs: [build]
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/beta' && github.event_name != 'pull_request'
     name: version
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       title: ${{ steps.version.outputs.title }}
-      prerelease: ${{ steps.version.outputs.prerelease }}
       publish: ${{ steps.version.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
@@ -113,17 +110,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           # Through the environment rather than interpolated into the
-          # script, so none of them can inject shell.
+          # script, so it cannot inject shell.
           VERSION: ${{ needs.build.outputs.version-name }}
-          BRANCH: ${{ github.ref_name }}
-          REF_TYPE: ${{ github.ref_type }}
         run: |
           set -euo pipefail
-
-          if [ "$REF_TYPE" != "branch" ]; then
-            echo "::error::A release is made from a branch, not from the ${REF_TYPE} '${BRANCH}'."
-            exit 1
-          fi
 
           # Upstream's nearest release tag below this commit. Ours all carry
           # `-8bit`, so they are never mistaken for it.
@@ -133,28 +123,18 @@ jobs:
           fi
           counter=$(git rev-list --count "${base}..HEAD")
 
-          # Tag-safe form of the branch's last path segment: lower case,
-          # anything else than a letter or digit becomes one hyphen, at
-          # most 40 long.
-          slug=$(printf '%s' "${BRANCH##*/}" | tr '[:upper:]' '[:lower:]' \
-            | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-40 | sed -E 's/-+$//')
-          if [ -z "$slug" ]; then
-            echo "::error::Cannot make a tag name out of '${BRANCH}'."
-            exit 1
-          fi
-
-          tag="v${VERSION}-8bit-${slug}.${counter}"
-          title="HeliBoard ${VERSION} (8bit ${slug} ${counter})"
-          if [ "$BRANCH" = "beta" ]; then prerelease=false; else prerelease=true; fi
+          tag="v${VERSION}-8bit-beta.${counter}"
+          title="HeliBoard ${VERSION} (8bit beta ${counter})"
 
           # Same commit, same version. A tag that already exists is either
           # this commit, released before, or another commit that counted
-          # to the same number because the branch was rewritten.
+          # to the same number, which a branch without force pushes never
+          # produces.
           publish=true
           head=$(git rev-parse HEAD)
           if tagged=$(git rev-parse -q --verify "refs/tags/${tag}^{commit}"); then
             if [ "$tagged" != "$head" ]; then
-              echo "::error::${tag} already exists at ${tagged::8}, but this is ${head::8}. The branch was rewritten to the same number of commits; add a commit to get a new version."
+              echo "::error::${tag} already exists at ${tagged::8}, but this is ${head::8}."
               exit 1
             fi
             # A tag without a release is a run that failed half-way: publish.
@@ -167,14 +147,15 @@ jobs:
           {
             echo "tag=${tag}"
             echo "title=${title}"
-            echo "prerelease=${prerelease}"
             echo "publish=${publish}"
           } >> "$GITHUB_OUTPUT"
           {
             echo "## ${tag}"
-            echo "${counter} commits on top of \`${base}\`, branch \`${BRANCH}\`, publish: \`${publish}\`"
+            echo "${counter} commits on top of \`${base}\`, publish: \`${publish}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Only `beta` is released: `version` runs nowhere else, and a job whose
+  # `needs` was skipped is skipped with it.
   release:
     needs: [test, build, version]
     if: needs.version.outputs.publish == 'true'
@@ -185,4 +166,3 @@ jobs:
       artifact-name: apk
       tag: ${{ needs.version.outputs.tag }}
       title: ${{ needs.version.outputs.title }}
-      prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
