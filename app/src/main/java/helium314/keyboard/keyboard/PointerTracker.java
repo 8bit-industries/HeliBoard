@@ -36,7 +36,6 @@ import helium314.keyboard.latin.common.InputPointers;
 import helium314.keyboard.latin.define.DebugFlags;
 import helium314.keyboard.latin.settings.Settings;
 import helium314.keyboard.latin.settings.SettingsValues;
-import helium314.keyboard.latin.utils.KtxKt;
 import helium314.keyboard.latin.utils.Log;
 
 import java.util.ArrayList;
@@ -102,7 +101,7 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
 
     // Parameters for pointer handling.
     private static PointerTrackerParams sParams;
-    private static final int sPointerStep = KtxKt.dpToPx(10, Resources.getSystem());
+    private static int sPointerStep;
     private static GestureStrokeRecognitionParams sGestureStrokeRecognitionParams;
     private static GestureStrokeDrawingParams sGestureStrokeDrawingParams;
 
@@ -189,6 +188,7 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
 
         final Resources res = mainKeyboardViewAttr.getResources();
         BogusMoveEventDetector.init(res);
+        sPointerStep = res.getDimensionPixelSize(R.dimen.config_key_swipe_step);
 
         sTimerProxy = timerProxy;
         sDrawingProxy = drawingProxy;
@@ -931,13 +931,6 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         }
     }
 
-    private boolean oneShotSwipe(KeyboardActionListener.SwipeAction swipeSetting) {
-        return switch (swipeSetting) {
-            case NONE, TOGGLE_NUMPAD, TOGGLE_DPAD, HIDE_KEYBOARD -> true;
-            default -> false;
-        };
-    }
-
     private void onKeySwipe(final int code, final int x, final int y, final long eventTime) {
         final SettingsValues sv = Settings.getValues();
         final int fastTypingTimeout = 2 * sv.mKeyLongpressTimeout / 3;
@@ -960,7 +953,7 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
                 if (!mInVerticalSwipe) {
                     sTimerProxy.cancelKeyTimersOf(this);
                     mInVerticalSwipe = true;
-                } else if (oneShotSwipe(sv.mSpaceSwipeVertical)) return;
+                } else if (sv.mSpaceSwipeVertical.isOneShot()) return;
                 if (sListener.onVerticalSpaceSwipe(stepsY)) {
                     mStartY += stepsY * sPointerStep;
                 }
@@ -973,7 +966,7 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
                 if (!mInHorizontalSwipe) {
                     sTimerProxy.cancelKeyTimersOf(this);
                     mInHorizontalSwipe = true;
-                } else if (oneShotSwipe(sv.mSpaceSwipeHorizontal)) return;
+                } else if (sv.mSpaceSwipeHorizontal.isOneShot()) return;
                 if (sListener.onHorizontalSpaceSwipe(stepsX)) {
                     mStartX += stepsX * sPointerStep;
                 }
