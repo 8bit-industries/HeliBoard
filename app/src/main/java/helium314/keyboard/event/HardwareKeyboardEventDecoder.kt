@@ -37,9 +37,9 @@ class HardwareKeyboardEventDecoder(val mDeviceId: Int) : HardwareEventDecoder {
         return if (KeyEvent.KEYCODE_DEL == keyCode) {
             Event.createHardwareKeypressEvent(Event.NOT_A_CODE_POINT, KeyCode.DELETE, metaState, null, isKeyRepeat)
         } else if (
-            (keyEvent.isPrintingKey && codePointAndFlags != Event.NOT_A_CODE_POINT) // can be NOT_A_CODE_POINT depending on meta state (e.g. ctrl+c)
-                || KeyEvent.KEYCODE_SPACE == keyCode
-                || KeyEvent.KEYCODE_ENTER == keyCode
+            // can be NOT_A_CODE_POINT depending on meta state (e.g. ctrl+c or ctrl+space), such shortcuts are not for us
+            codePointAndFlags != Event.NOT_A_CODE_POINT
+                && (keyEvent.isPrintingKey || KeyEvent.KEYCODE_SPACE == keyCode || KeyEvent.KEYCODE_ENTER == keyCode)
         ) {
             if (0 != codePointAndFlags and KeyCharacterMap.COMBINING_ACCENT) { // A dead key.
                 Event.createDeadEvent(codePointAndFlags and KeyCharacterMap.COMBINING_ACCENT_MASK, keyCode, metaState, null)
