@@ -41,8 +41,11 @@ class HardwareKeyboardEventDecoder(val mDeviceId: Int) : HardwareEventDecoder {
             codePointAndFlags != Event.NOT_A_CODE_POINT
                 && (keyEvent.isPrintingKey || KeyEvent.KEYCODE_SPACE == keyCode || KeyEvent.KEYCODE_ENTER == keyCode)
         ) {
+            // Shift and the locks already chose the character, they must not make it a shortcut for the app: a
+            // character sent to the app as a key event lands outside the composing word
+            val characterMetaState = metaState and CHARACTER_CHOOSING_META.inv()
             if (0 != codePointAndFlags and KeyCharacterMap.COMBINING_ACCENT) { // A dead key.
-                Event.createDeadEvent(codePointAndFlags and KeyCharacterMap.COMBINING_ACCENT_MASK, keyCode, metaState, null)
+                Event.createDeadEvent(codePointAndFlags and KeyCharacterMap.COMBINING_ACCENT_MASK, keyCode, characterMetaState, null)
             } else if (KeyEvent.KEYCODE_ENTER == keyCode) {
                 // The Enter key. If the Shift key is not being pressed, this should send a
                 // CODE_ENTER to trigger the action if any, or a carriage return otherwise. If the
@@ -51,8 +54,8 @@ class HardwareKeyboardEventDecoder(val mDeviceId: Int) : HardwareEventDecoder {
                 if (keyEvent.isShiftPressed) {
                     Event.createHardwareKeypressEvent(Event.NOT_A_CODE_POINT, // todo: maybe remove, see also related comment in input logic
                             KeyCode.SHIFT_ENTER, 0, null, isKeyRepeat)
-                } else Event.createHardwareKeypressEvent(Constants.CODE_ENTER, keyCode, metaState, null, isKeyRepeat)
-            } else Event.createHardwareKeypressEvent(codePointAndFlags, keyCode, metaState, null, isKeyRepeat)
+                } else Event.createHardwareKeypressEvent(Constants.CODE_ENTER, keyCode, characterMetaState, null, isKeyRepeat)
+            } else Event.createHardwareKeypressEvent(codePointAndFlags, keyCode, characterMetaState, null, isKeyRepeat)
             // If not Enter, then this is just a regular keypress event for a normal character
             // that can be committed right away, taking into account the current state.
         } else if (isDpadDirection(keyCode)) {
@@ -65,6 +68,9 @@ class HardwareKeyboardEventDecoder(val mDeviceId: Int) : HardwareEventDecoder {
     }
 
     companion object {
+        private const val CHARACTER_CHOOSING_META = KeyEvent.META_SHIFT_MASK or KeyEvent.META_CAPS_LOCK_ON or
+                KeyEvent.META_NUM_LOCK_ON or KeyEvent.META_SCROLL_LOCK_ON
+
         private fun isDpadDirection(keyCode: Int) = when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_DPAD_DOWN_LEFT, KeyEvent.KEYCODE_DPAD_DOWN_RIGHT, KeyEvent.KEYCODE_DPAD_UP_RIGHT,
