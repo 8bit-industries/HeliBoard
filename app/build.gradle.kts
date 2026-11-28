@@ -16,6 +16,10 @@ android {
         targetSdk = 37
         versionCode = 4201
         versionName = "4.2"
+        // The fork's pipeline sets the whole version of a run (e.g. 4.2-8bit-beta.6) through the
+        // environment, so the about screen shows the release it is. The line above stays as upstream
+        // has it: the pipeline reads the upstream version from it.
+        providers.gradleProperty("versionNameOverride").orNull?.takeIf { it.isNotBlank() }?.let { versionName = it }
         ndk {
             abiFilters.clear()
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
