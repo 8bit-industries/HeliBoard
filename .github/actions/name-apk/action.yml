@@ -1,0 +1,65 @@
+# Copy of the 8bit-industries shared action name-apk.
+# Do not edit it here: change the source and copy it again.
+name: Name APK
+description: >-
+  Give the one APK in a directory the name of this run, read its version
+  back from the file and, when one is expected, check it. Unsigned, it gets
+  `-unsigned` appended, so it is never taken for one that installs. Uses
+  aapt2 from the SDK build-tools under ANDROID_HOME. Fails when the name is
+  not a usable file name, when the directory does not hold exactly one APK,
+  and when the APK's versionName differs from the expected one.
+
+inputs:
+  apk-directory:
+    description: Directory holding the APK, relative to the checkout.
+    required: true
+  apk-name:
+    description: The APK's name without `.apk`, e.g. your-app-1.2.0.
+    required: true
+  signed:
+    description: Whether the APK is signed, "true" or "false".
+    required: true
+  expected-version-name:
+    description: versionName the APK must carry. Empty skips the check.
+    required: false
+    default: ""
+
+outputs:
+  name:
+    description: The APK's name without `.apk`, `-unsigned` included.
+    value: ${{ steps.name.outputs.name }}
+  version-name:
+    description: versionName of the APK.
+    value: ${{ steps.version.outputs.name }}
+  version-code:
+    description: versionCode of the APK.
+    value: ${{ steps.version.outputs.code }}
+
+runs:
+  using: composite
+  steps:
+    # The build names the file after its own versionName and build type.
+    # The name wanted here carries the whole version of the run instead.
+    - name: Name
+      id: name
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        # Through the environment rather than interpolated into the script,
+        # so an input cannot inject shell.
+        APK_DIRECTORY: ${{ inputs.apk-directory }}
+        APK_NAME: ${{ inputs.apk-name }}
+        SIGNED: ${{ inputs.signed }}
+      run: '"$GITHUB_ACTION_PATH/name-apk.sh"'
+
+    # Read back from the APK rather than trusted from a build file: it is
+    # what Android will see, whatever the build did to produce it.
+    - name: Read version
+      id: version
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        APK_DIRECTORY: ${{ inputs.apk-directory }}
+        SIGNED: ${{ inputs.signed }}
+        EXPECTED_VERSION_NAME: ${{ inputs.expected-version-name }}
+      run: '"$GITHUB_ACTION_PATH/read-version.sh"'

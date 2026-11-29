@@ -20,7 +20,7 @@ allprojects {
 // conflict on a merge from upstream. After a dependency changes, write them
 // again:
 //
-//   ./gradlew --init-script .github/gradle/pipeline.init.gradle \
+//   ./gradlew --init-script .github/configs/pipeline.init.gradle \
 //     --no-configuration-cache resolveAndLockAll --write-locks
 allprojects {
     dependencyLocking {

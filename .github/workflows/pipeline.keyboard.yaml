@@ -80,7 +80,7 @@ jobs:
   # constant debug-flag conditions. Fixing or silencing those in place would
   # make every upstream release a merge conflict. The other scans cover the
   # whole checkout. The dependency scan reads the gradle.lockfile of each
-  # project, written through .github/gradle/pipeline.init.gradle.
+  # project, written through .github/configs/pipeline.init.gradle.
   scan:
     name: 🛡️ scan
     needs: [detect-changes]
@@ -105,6 +105,7 @@ jobs:
 
   # Before the build, so the build can name the APK after the version.
   version:
+    name: 🏷️ version
     needs: [detect-changes]
     if: needs.detect-changes.outputs.detected == 'true'
     uses: ./.github/workflows/job.version.yaml
@@ -118,15 +119,16 @@ jobs:
   #
   # The init script leaves out XLinkTest, which fails whenever a website
   # linked from README.md is down, and checks the dependencies against the
-  # gradle.lockfiles; see .github/gradle/pipeline.init.gradle.
+  # gradle.lockfiles; see .github/configs/pipeline.init.gradle.
   test:
+    name: 🧪 test
     needs: [detect-changes]
     if: needs.detect-changes.outputs.detected == 'true'
     uses: ./.github/workflows/job.test-android.yaml
     with:
       task: testRunTestsUnitTest
       arguments: >-
-        --init-script .github/gradle/pipeline.init.gradle
+        --init-script .github/configs/pipeline.init.gradle
         -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
       java-version: "21"
 
@@ -134,6 +136,7 @@ jobs:
   # it only has to prove the code builds, and the signing key stays out of
   # runs that a pull request can change. Every other run signs.
   build:
+    name: 🔨 build
     needs: [detect-changes, version]
     if: needs.detect-changes.outputs.detected == 'true'
     uses: ./.github/workflows/job.build-android.yaml
@@ -167,6 +170,7 @@ jobs:
   # Only `beta` is released, after the gate: `version` says so, and says no
   # for a commit that is released already.
   release:
+    name: 🎁 release
     needs: [detect-changes, security-gate, version, build]
     if: >-
       github.ref == 'refs/heads/beta'

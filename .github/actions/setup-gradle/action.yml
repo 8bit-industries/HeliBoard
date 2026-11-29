@@ -1,8 +1,11 @@
+# Copy of the 8bit-industries shared action setup-gradle.
+# Do not edit it here: change the source and copy it again.
 name: Setup Gradle
 description: >-
   Install a JDK and prepare the Gradle wrapper of the checked-out project,
   with dependency and build caching. Nothing here is Android-specific: it
-  serves any Gradle build (JVM, Kotlin, Android).
+  serves any Gradle build (JVM, Kotlin, Android). Needs a checkout of the
+  project first.
 
 inputs:
   java-version:

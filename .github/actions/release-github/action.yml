@@ -1,0 +1,45 @@
+# Copy of the 8bit-industries shared action release-github.
+# Do not edit it here: change the source and copy it again.
+name: Release on GitHub
+description: >-
+  Publish every file in a directory as the assets of a new GitHub Release of
+  the calling repository, at the commit of the run, with GitHub's generated
+  changelog as its notes. The token must be allowed `contents: write`. Fails
+  when the directory holds no file, and when the tag exists already.
+
+inputs:
+  directory:
+    description: Directory whose files become the release assets: absolute, or relative to the workspace.
+    required: true
+  tag:
+    description: Tag to create for the release. Must not exist yet.
+    required: true
+  title:
+    description: Release title. Defaults to the tag.
+    required: false
+    default: ""
+  prerelease:
+    description: Mark the release as a prerelease, "true" or "false".
+    required: false
+    default: "false"
+  token:
+    description: Token that creates the release and its tag.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Release
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        # Through the environment rather than interpolated into the script,
+        # so an input cannot inject shell.
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        DIRECTORY: ${{ inputs.directory }}
+        TAG: ${{ inputs.tag }}
+        TITLE: ${{ inputs.title }}
+        PRERELEASE: ${{ inputs.prerelease }}
+      run: '"$GITHUB_ACTION_PATH/release-github.sh"'
