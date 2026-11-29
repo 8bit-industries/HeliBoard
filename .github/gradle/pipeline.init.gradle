@@ -40,3 +40,26 @@ allprojects {
         }
     }
 }
+
+// Fixed releases of what upstream's unit tests pull in (through Robolectric),
+// for findings of `🛡️ scan / 🕸️ dependencies`. Test classpaths only: the APK
+// has neither. Drop a line once upstream reaches its version.
+//
+//   bcprov-jdk18on 1.81   GHSA-574f-3g2m-x479, -9pwp-9qqc-pr26, -c3fc-8qff-9hwx,
+//                         -p93r-85wp-75v3, -qp49-qgx5-5m26; fixed in 1.85
+//   guava 33.4.8-jre      GHSA-xxph-c9ww-hj94; fixed in 33.7.2
+allprojects {
+    configurations.matching { it.name.contains("UnitTest") }.configureEach {
+        resolutionStrategy.eachDependency { details ->
+            def requested = details.requested
+            if (requested.group == "org.bouncycastle" && requested.name == "bcprov-jdk18on") {
+                details.useVersion("1.85")
+                details.because("GHSA-9pwp-9qqc-pr26 and four more, fixed in 1.85")
+            }
+            if (requested.group == "com.google.guava" && requested.name == "guava") {
+                details.useVersion("33.7.2-jre")
+                details.because("GHSA-xxph-c9ww-hj94, fixed in 33.7.2")
+            }
+        }
+    }
+}
