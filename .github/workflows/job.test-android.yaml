@@ -1,6 +1,5 @@
-# Job template: run the application's unit tests, as one Gradle task.
-# Called by pipeline.keyboard.yaml; never triggered directly.
-# This repository's own file.
+# Copy of the 8bit-industries shared job template job.test-android.yaml.
+# Do not edit it here: change the source and copy it again.
 name: job.test-android
 
 on:
@@ -20,22 +19,13 @@ on:
         required: false
         type: string
         default: "17"
-      skip:
-        description: >-
-          Skip the job, so it reports as skipped under its usual check name
-          and a required check is still satisfied. Used when the change
-          touches none of the code paths.
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 jobs:
   test:
-    name: android
-    if: ${{ !inputs.skip }}
+    name: 🤖 android
     runs-on: ubuntu-latest
     # A test that hangs would otherwise hold the runner for six hours.
     timeout-minutes: 30
@@ -44,21 +34,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Gradle
-        uses: ./.github/actions/setup-gradle
+      - uses: ./.github/actions/setup-gradle
         with:
           java-version: ${{ inputs.java-version }}
 
-      - name: Run ${{ inputs.task }}
-        env:
-          # Through the environment rather than interpolated into the
-          # command, so an input cannot inject shell.
-          TASK: ${{ inputs.task }}
-          ARGUMENTS: ${{ inputs.arguments }}
-        run: |
-          set -euo pipefail
-          read -r -a arguments <<< "$ARGUMENTS"
-          ./gradlew "$TASK" "${arguments[@]}"
+      - uses: ./.github/actions/run-gradle
+        with:
+          task: ${{ inputs.task }}
+          arguments: ${{ inputs.arguments }}
 
       - name: Upload reports
         if: failure()

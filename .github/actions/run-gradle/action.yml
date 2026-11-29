@@ -1,0 +1,33 @@
+# Copy of the 8bit-industries shared action run-gradle.
+# Do not edit it here: change the source and copy it again.
+name: Run Gradle
+description: >-
+  Run one task of the checked-out project through its Gradle wrapper. Needs
+  a checkout and setup-gradle first. Fails when the task does, and when the
+  project has no executable gradlew.
+
+inputs:
+  task:
+    description: Gradle task to run, e.g. test or assembleRelease.
+    required: true
+  arguments:
+    description: Extra Gradle arguments, space-separated, e.g. -Pkey=value.
+    required: false
+    default: ""
+  directory:
+    description: The project's root directory, where gradlew is, relative to the checkout.
+    required: false
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - name: Run
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        # Through the environment rather than interpolated into the script,
+        # so an input cannot inject shell.
+        TASK: ${{ inputs.task }}
+        ARGUMENTS: ${{ inputs.arguments }}
+      run: '"$GITHUB_ACTION_PATH/run-gradle.sh"'
