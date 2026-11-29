@@ -3,7 +3,7 @@
 8bit keyboard is a fork of [HeliBoard](https://github.com/HeliBorg/HeliBoard), based on its latest stable release (4.2).
 For the features and documentation of the original keyboard, see HeliBoard's [feature list](https://github.com/HeliBorg/HeliBoard#features) and [wiki](https://github.com/HeliBorg/HeliBoard/wiki).
 
-[<img src="https://user-images.githubusercontent.com/663460/26973090-f8fdc986-4d14-11e7-995a-e7c5e79ed925.png" alt="Get APK from GitHub" height="80">](https://github.com/8bit-industries/keyboard/releases/latest)
+[<img src="docs/get-apk.svg" alt="Get APK from GitHub" height="60">](https://github.com/8bit-industries/keyboard/releases/latest)
 
 ## 🧭 Contents
 
