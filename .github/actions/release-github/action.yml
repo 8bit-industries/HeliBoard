@@ -9,7 +9,7 @@ description: >-
 
 inputs:
   directory:
-    description: Directory whose files become the release assets: absolute, or relative to the workspace.
+    description: Directory whose files become the release assets, absolute or relative to the workspace.
     required: true
   tag:
     description: Tag to create for the release. Must not exist yet.
