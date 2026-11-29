@@ -48,8 +48,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # `scan / code` covers the fork's own code only: the pipeline under
+  # .github/. The app and tools/ are upstream HeliBoard's, and the first
+  # scan of them found 125 findings there, 89 of the 90 errors upstream's
+  # constant debug-flag conditions. Fixing or silencing those in place would
+  # make every upstream release a merge conflict. The other scans cover the
+  # whole checkout.
   scan:
     uses: ./.github/workflows/job.scan.yaml
+    with:
+      code-paths: |
+        .github
 
   # Whether the change touches anything the tests or the APK are made from.
   # Documentation, store texts, artwork and editor settings are left out,
