@@ -1,0 +1,46 @@
+# Copy of the 8bit-industries default configuration semgrepignore.
+# Do not edit it here: change the source and copy it again, or
+# replace this file with the repository's own.
+# opengrep ignore file: `scan / code` (.github/actions/scan-code), which
+# copies it to .semgrepignore at the root of the checkout before the scan;
+# opengrep has no flag for its path.
+#
+# The org default, used by any repository without its own
+# .github/configs/semgrepignore. A root .semgrepignore REPLACES opengrep's
+# built-in ignores instead of adding to them, so this file repeats them:
+# everything below the next comment is opengrep v1.33.1's built-in list
+# (default_semgrepignore_for_semgrep_scan, src/targeting/Semgrepignore.ml).
+# A repository's own file replaces this one; start from a copy. .gitignore
+# is honoured either way.
+
+# Administrative folder or file used by popular version control systems
+.git
+.svn
+.hg
+_darcs
+CVS
+
+# Paths to files and folders that are typically large and ignorable
+build/
+vendor/
+dist/
+*.min.js
+.env/
+.tox/
+
+# Package managers
+node_modules/
+.npm/
+.yarn/
+.venv/
+_opam/
+_build/
+_cargo/
+# Note that PHP composer uses vendor/ and C++ conan uses build/
+# .venv is used both by Go and Python.
+
+# Common test paths
+test/
+tests/
+testsuite/
+*_test.go

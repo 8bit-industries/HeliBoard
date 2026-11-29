@@ -25,7 +25,7 @@ run-name: "8bit keyboard ${{ github.head_ref || github.ref_name }}${{ github.eve
 # A branch is tried out from its artifact. job.version.yaml has the
 # rule for the version.
 #
-# No `paths` filter on purpose: `scan / gitleaks`, `test / android` and
+# No `paths` filter on purpose: the `scan / *` checks, `test / android` and
 # `build / android` are required status checks, and a required check whose
 # workflow never starts blocks the pull request forever. The `changes` job
 # does the filtering instead: when none of the code paths changed, scan

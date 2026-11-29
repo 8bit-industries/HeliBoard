@@ -1,0 +1,19 @@
+# Copy of the 8bit-industries default configuration gitleaks.toml.
+# Do not edit it here: change the source and copy it again, or
+# replace this file with the repository's own.
+# gitleaks configuration: `scan / secrets` (.github/actions/scan-secrets).
+#
+# The org default, used by any repository without its own
+# .github/configs/gitleaks.toml. A repository's own file replaces this one;
+# keep `useDefault = true` in it, or gitleaks runs none of its built-in rules.
+title = "8bit-industries default"
+
+# gitleaks' built-in rule set, as is.
+[extend]
+useDefault = true
+
+# A false positive is allowed here, narrowly, with the reason above it:
+#
+# [[allowlists]]
+# description = "test fixture, not a credential"
+# paths = ['''^tests/fixtures/''']
