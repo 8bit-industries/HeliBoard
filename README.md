@@ -85,6 +85,8 @@ With "Inline emoji search" on, typing `:` and a name, such as `:shrug`, fills th
 
 A letter typed with Shift or Caps Lock on a physical keyboard was not added to the word being typed, so an emoji entered next landed in front of it. The letter now joins the word, as a tapped capital does. This bug is also in HeliBoard itself.
 
+---
+
 ## ⚖️ License
 
 8bit keyboard, like HeliBoard (a fork of OpenBoard), is licensed under the GNU General Public License v3.0.
