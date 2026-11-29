@@ -1,4 +1,4 @@
-# ⌨️ 8bit keyboard
+# 👾 8bit keyboard ⌨️
 
 8bit keyboard is a fork of [HeliBoard](https://github.com/HeliBorg/HeliBoard), based on its latest stable release (4.2).
 For the features and documentation of the original keyboard, see HeliBoard's [feature list](https://github.com/HeliBorg/HeliBoard#features) and [wiki](https://github.com/HeliBorg/HeliBoard/wiki).
