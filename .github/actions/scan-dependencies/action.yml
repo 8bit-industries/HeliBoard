@@ -3,7 +3,9 @@
 name: Scan dependencies
 description: >-
   Look up every lockfile in the checkout that osv-scanner understands against
-  OSV.dev. A repository without one passes: there is nothing to look up.
+  OSV.dev. Fails when the paths hold none: the scan was asked for, so its
+  paths are wrong. Switch it off (job.scan.yaml's `dependencies: false`) in
+  a repository without lockfiles.
 
 inputs:
   paths:

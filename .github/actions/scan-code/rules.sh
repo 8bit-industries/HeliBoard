@@ -25,7 +25,7 @@ test "$(git -C "$rules" rev-parse HEAD)" = "$rules_commit"
 # ── trim ────────────────────────────────────────────────────────────────────
 # Rules known to fail on how these actions are called, removed.
 #
-# Pinning of actions is `scan / workflows`' audit, which knows the shared
+# Pinning of actions is `🛡️ scan / 📜 workflows`' audit, which knows the shared
 # actions are called at @main on purpose. This rule does not, and would
 # fail on every one of them.
 rm "$rules/yaml/github-actions/security/third-party-action-not-pinned-to-commit-sha.yml"

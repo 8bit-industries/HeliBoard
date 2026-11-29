@@ -18,8 +18,8 @@ grype_sha256=${GRYPE_SHA256:?}       # sha256 of its release asset
 # install it, folded into one log group.
 echo "::group::Install grype"
 download="$runner_temp/$(basename "$action_path").download"
-curl -sSfL -o "$download" \
-  "https://github.com/anchore/grype/releases/download/v${grype_version}/grype_${grype_version}_linux_amd64.tar.gz"
-echo "${grype_sha256}  ${download}" | sha256sum --check --strict
+"$action_path/../../scripts/download.sh" \
+  "https://github.com/anchore/grype/releases/download/v${grype_version}/grype_${grype_version}_linux_amd64.tar.gz" \
+  "$grype_sha256" "$download"
 tar -xzf "$download" -C /usr/local/bin grype
 echo "::endgroup::"

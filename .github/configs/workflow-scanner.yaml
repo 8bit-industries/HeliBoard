@@ -1,12 +1,13 @@
-# Copy of the 8bit-industries default configuration zizmor.yaml.
+# Copy of the 8bit-industries default configuration workflow-scanner.yaml.
 # Do not edit it here: change the source and copy it again, or
 # replace this file with the repository's own.
-# zizmor configuration: `scan / workflows` (.github/actions/scan-workflows).
+# zizmor 1.32.0 configuration for `🛡️ scan / 📜 workflows`.
+# Docs: https://docs.zizmor.sh/configuration/
 #
 # The org default, used by this repository and any other without its own
-# .github/configs/zizmor.yaml. A repository's own file replaces this one. It
-# is copied into public repositories as is, so it holds only what applies to
-# every repository; an exception for one workflow is an inline
+# .github/configs/workflow-scanner.yaml. A repository's own file replaces this
+# one. It is copied into public repositories as is, so it holds only what
+# applies to every repository; an exception for one workflow is an inline
 # `# zizmor: ignore[<audit>]` next to it.
 rules:
   unpinned-uses:
@@ -17,6 +18,6 @@ rules:
         "8bit-industries/*": ref-pin
         "*": hash-pin
   # Suggests GitHub's `$/` self-repository syntax for local workflows and
-  # actions. actionlint 1.7.12 rejects it, so `lint / workflows` would fail.
+  # actions. actionlint 1.7.12 rejects it, so `🧹 lint / 🧽 workflows` would fail.
   self-repository:
     disable: true

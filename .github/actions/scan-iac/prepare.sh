@@ -15,6 +15,11 @@ input_paths=${PATHS?}                # input `paths`: one per line, empty means 
 trivy_version=${TRIVY_VERSION:?}     # pinned trivy release
 trivy_sha256=${TRIVY_SHA256:?}       # sha256 of its release asset
 
+# ── defaults ────────────────────────────────────────────────────────────────
+# What an empty input means: the same as its `default:` in action.yml, which
+# prepare.bats holds it to. A value equal to it is marked in the heading.
+default_paths=.
+
 # ── helpers ─────────────────────────────────────────────────────────────────
 # box and inputs, which draw the heading.
 export LC_ALL=C.UTF-8 # ${#…} counts characters, not bytes
@@ -31,7 +36,7 @@ while IFS= read -r line; do
   line="${line%"${line##*[![:space:]]}"}"
   if [ -n "$line" ]; then printf '%s\0' "$line" >> "$paths"; fi
 done <<< "$input_paths"
-if [ ! -s "$paths" ]; then printf '.\0' > "$paths"; fi
+if [ ! -s "$paths" ]; then printf '%s\0' "$default_paths" > "$paths"; fi
 count=$(tr -cd '\0' < "$paths" | wc -c)
 if [ "$(tr -d '\0' < "$paths")" = . ] || [ "$(tr -d '\0' < "$paths")" = ./ ]; then
   scanning="scanning whole repository"
@@ -41,10 +46,36 @@ else
   scanning="scanning ${count} paths"
 fi
 
+# ── files ───────────────────────────────────────────────────────────────────
+# Fails before any download when the paths hold no file trivy config reads:
+# Terraform, a Dockerfile, a Helm chart, or a YAML or JSON manifest of
+# Kubernetes, CloudFormation or Azure Resource Manager, told by its top-level
+# key. The scan was asked for, so finding nothing means its paths are wrong.
+mapfile -d '' -t targets < "$paths"
+found=0
+while IFS= read -r -d '' file; do
+  name="${file##*/}"
+  case "$name" in
+    *.tf | *.tf.json | *.tfvars | Dockerfile | Dockerfile.* | Containerfile | *.dockerfile | Chart.yaml)
+      found=$((found + 1)) ;;
+    *.yml | *.yaml | *.json)
+      if grep -qE '^[[:space:]]*"?(apiVersion|AWSTemplateFormatVersion)"?[[:space:]]*:|schema\.management\.azure\.com' -- "$file" 2> /dev/null; then
+        found=$((found + 1))
+      fi ;;
+  esac
+done < <(git ls-files -z -- "${targets[@]}")
+if [ "$found" -eq 0 ]; then
+  echo "::error::no infrastructure as code under the paths: $(tr '\0' ' ' < "$paths")"
+  exit 1
+fi
+if [ "$found" -eq 1 ]; then scanning="${scanning} · 1 file"; else scanning="${scanning} · ${found} files"; fi
+
 # ── heading ─────────────────────────────────────────────────────────────────
-# The 8bit industries box, the inputs under it, and a blank line.
+# The 8bit industries box, the inputs and the configuration under it, and a
+# blank line.
 box "8bit industries" "IAC SCANNER" "trivy ${trivy_version} · ${scanning}"
-inputs paths "$(tr '\0' '\n' < "$paths")"
+inputs paths "$(mark_default "$(tr '\0' '\n' < "$paths")" "$default_paths")"
+info config "$(mark_config iac-scanner.ignore)"
 echo # a blank line closes the heading
 
 # ── outputs ─────────────────────────────────────────────────────────────────

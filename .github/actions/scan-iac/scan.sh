@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scan-iac: the 'Scan configuration' step of action.yml.
 #
-# The repository's own .github/configs/trivyignore when it has one,
+# The repository's own .github/configs/iac-scanner.ignore when it has one,
 # otherwise the shared default in .github/configs, beside these actions.
 #
 # The checks built into the pinned binary only: --skip-check-update keeps
@@ -21,8 +21,8 @@ github_output=${GITHUB_OUTPUT:?}     # file the step's outputs are appended to
 # The paths Prepare wrote, and the repository's own
 # .github/configs/<file> or, without one, the shared default.
 mapfile -d '' -t paths < "$runner_temp/$(basename "$action_path").paths"
-config=.github/configs/trivyignore
-if [ ! -f "$config" ]; then config="$action_path/../../configs/trivyignore"; fi
+config=.github/configs/iac-scanner.ignore
+if [ ! -f "$config" ]; then config="$action_path/../../configs/iac-scanner.ignore"; fi
 echo "Config: $config"
 
 # ── reports ─────────────────────────────────────────────────────────────────

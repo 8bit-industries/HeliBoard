@@ -1,0 +1,63 @@
+# Copy of the 8bit-industries shared job template job.lint.yaml.
+# Do not edit it here: change the source and copy it again.
+name: job.lint
+
+on:
+  workflow_call:
+    inputs:
+      # Per subject: a boolean named after it that runs it, then what it
+      # covers, one path per line, relative to the checkout.
+      workflows:
+        description: Run `🧹 lint / 🧽 workflows`.
+        type: boolean
+        default: true
+      workflows-paths:
+        description: >-
+          Directories holding workflows, or workflow files, for
+          `🧹 lint / 🧽 workflows`. Defaults to the whole checkout.
+        type: string
+        default: .
+
+      shell:
+        description: Run `🧹 lint / 🐚 shell`.
+        type: boolean
+        default: true
+      shell-paths:
+        description: Directories or files for `🧹 lint / 🐚 shell`. Defaults to the whole checkout.
+        type: string
+        default: .
+      shell-severity:
+        description: >-
+          The lowest shellcheck level `🧹 lint / 🐚 shell` reports and fails on:
+          error, warning, info or style.
+        type: string
+        default: warning
+
+permissions:
+  contents: read
+
+jobs:
+  workflows:
+    name: 🧽 workflows
+    if: inputs.workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/lint-workflows
+        with:
+          paths: ${{ inputs.workflows-paths }}
+
+  shell:
+    name: 🐚 shell
+    if: inputs.shell
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/lint-shell
+        with:
+          paths: ${{ inputs.shell-paths }}
+          severity: ${{ inputs.shell-severity }}

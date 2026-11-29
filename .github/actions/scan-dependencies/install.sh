@@ -18,8 +18,8 @@ osv_scanner_sha256=${OSV_SCANNER_SHA256:?}    # sha256 of its release asset
 # install it, folded into one log group.
 echo "::group::Install osv-scanner"
 download="$runner_temp/$(basename "$action_path").download"
-curl -sSfL -o "$download" \
-  "https://github.com/google/osv-scanner/releases/download/v${osv_scanner_version}/osv-scanner_linux_amd64"
-echo "${osv_scanner_sha256}  ${download}" | sha256sum --check --strict
+"$action_path/../../scripts/download.sh" \
+  "https://github.com/google/osv-scanner/releases/download/v${osv_scanner_version}/osv-scanner_linux_amd64" \
+  "$osv_scanner_sha256" "$download"
 install -m 0755 "$download" /usr/local/bin/osv-scanner
 echo "::endgroup::"

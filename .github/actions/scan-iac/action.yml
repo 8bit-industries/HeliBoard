@@ -4,7 +4,8 @@ name: Scan infrastructure as code
 description: >-
   Scan Terraform, Dockerfiles and Kubernetes manifests in the checkout for
   HIGH and CRITICAL misconfiguration, with trivy config. Silence a finding in
-  place with `#trivy:ignore:<id>` and the reason on the line above.
+  place with `#trivy:ignore:<id>` and the reason on the line above. Fails
+  when the paths hold none of these.
 
 inputs:
   paths:

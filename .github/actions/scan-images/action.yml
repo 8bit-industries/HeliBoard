@@ -5,10 +5,10 @@ description: >-
   Scan a container image for known vulnerabilities, with grype. The image is
   an artifact of this run holding image.tar, the output of
   `docker save -o image.tar <image>`. By default, fails on HIGH and above
-  that have a fix (.github/configs/grype.yaml).
+  that have a fix (.github/configs/image-scanner.yaml).
 
 inputs:
-  image-artifact:
+  artifact:
     description: Name of the artifact holding image.tar.
     required: true
 
@@ -25,7 +25,7 @@ runs:
         GRYPE_SHA256: e9da18cc1429e786722e32161288103600efffd8e483c90761f90485bd1bec85
         # Through the environment rather than interpolated into the script,
         # so the input cannot inject shell.
-        IMAGE_ARTIFACT: ${{ inputs.image-artifact }}
+        ARTIFACT: ${{ inputs.artifact }}
       run: '"$GITHUB_ACTION_PATH/prepare.sh"'
 
     - name: Install scanner
@@ -37,7 +37,7 @@ runs:
 
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
-        name: ${{ inputs.image-artifact }}
+        name: ${{ inputs.artifact }}
         path: ${{ runner.temp }}/scan-images
 
     - name: Scan image
