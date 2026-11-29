@@ -322,7 +322,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             loadEmojiDefaultVersionsAndPopupSpecs(context)
             val popupSpec = getEmojiPopupSpec(emoji) ?: return -1
             // the emoji as a key of the emoji view, its popup keys are the variants
-            val emojiBounds = boundsInStrip(view)
+            val emojiBounds = boundsOfDescendant(view)
             val params = KeyboardBuilder(context, KeyboardParams()).load(parentKeyboard.mId).mParams
             val (keyWidth, keyHeight) = getEmojiKeyDimensions(params, context)
             val keyParams = Key.KeyParams(emoji, emoji.getCode(), null, popupSpec, Key.LABEL_FLAGS_FONT_NORMAL, params)
@@ -348,16 +348,6 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             val variant = variantKeys.indexOf(closest).coerceAtLeast(0)
             variantsView.pressKey(variantKeys[variant], VARIANTS_POINTER_ID)
             return variant
-        }
-
-        // Through the positions in the window: offsetDescendantRectToMyCoords gives an x far off the screen for the
-        // word views here, which put the variants far to the left of the pop-over, so it showed empty.
-        private fun boundsInStrip(view: View): Rect {
-            val viewInWindow = IntArray(2).also { view.getLocationInWindow(it) }
-            val stripInWindow = IntArray(2).also { getLocationInWindow(it) }
-            val left = viewInWindow[0] - stripInWindow[0]
-            val top = viewInWindow[1] - stripInWindow[1]
-            return Rect(left, top, left + view.width, top + view.height)
         }
 
         // as a tap on the suggestion of the emoji does
@@ -752,4 +742,17 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         private const val VARIANTS_POINTER_ID = -1
         private val TAG = SuggestionStripView::class.java.simpleName
     }
+}
+
+/**
+ * The bounds of [descendant] in the coordinates of this view group, without the descendant's own scroll.
+ * [ViewGroup.offsetDescendantRectToMyCoords] maps a rect in the descendant's scrolled content, so for a TextView that
+ * scrolls its text (the strip's word views center their label that way, by about half of TextView's very wide layout
+ * width) it gives an x far off the screen.
+ */
+internal fun ViewGroup.boundsOfDescendant(descendant: View): Rect {
+    val bounds = Rect(0, 0, descendant.width, descendant.height)
+    bounds.offset(descendant.scrollX, descendant.scrollY)
+    offsetDescendantRectToMyCoords(descendant, bounds)
+    return bounds
 }
