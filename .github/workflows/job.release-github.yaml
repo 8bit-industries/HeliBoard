@@ -29,7 +29,7 @@ permissions:
 
 jobs:
   release:
-    name: 🔖 github
+    name: 🐙 github
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
