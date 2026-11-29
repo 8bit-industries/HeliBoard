@@ -14,23 +14,24 @@ on:
     outputs:
       changed:
         description: "'true' when a path changed or the run is manual, otherwise 'false'."
-        value: ${{ jobs.git.outputs.changed }}
+        value: ${{ jobs.paths.outputs.changed }}
 
 permissions:
   contents: read
 
 jobs:
-  # Named after the tool, like `scan / gitleaks` and `lint / actionlint`:
-  # the check reads `changes / git`.
-  git:
-    name: git
+  # Named for its subject, never for a tool, like `scan / secrets` and
+  # `lint / workflows`: the check reads `changes / paths`.
+  paths:
+    name: paths
     runs-on: ubuntu-latest
     outputs:
       changed: ${{ steps.diff.outputs.changed }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2 # HEAD and its first parent
+          persist-credentials: false
 
       - name: diff
         id: diff
