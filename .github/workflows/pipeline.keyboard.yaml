@@ -28,15 +28,14 @@ run-name: "8bit keyboard ${{ github.head_ref || github.ref_name }}${{ github.eve
 #   pull request                        8bit-keyboard-4.2-<branch>.8-unsigned.apk unsigned, workflow artifact
 #
 # Only `beta` is ever released, under the tag v<version>, and a commit only
-# once, and only when the merge changed the app (see `src-changes`).
+# once, and only after the gate passed on a change to the paths below.
 # A branch is tried out from its artifact. job.version.yaml has the
 # rule for the version.
 #
 # No `paths` filter on purpose: a Pipeline that never starts never reports
-# its gate, and the pull request waits for ever. `changes` does the
-# filtering instead: when none of the code paths changed, scan and lint
-# still run, test and build report as skipped from inside, and with no APK
-# there is no release either.
+# its gate, and the pull request waits for ever. `detect-changes` does the
+# filtering instead: when none of its paths changed, every check skips, the
+# gate passes as unchanged, and there is no release.
 on:
   pull_request:
   push:
@@ -54,14 +53,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Every path: a change to anything, documentation included, is scanned and
-  # linted. `changes` below decides whether the app is tested and built.
+  # Everything the tests, the APK and the pipeline are made from.
+  # Documentation, store texts, artwork and editor settings are left out, so
+  # a change to only those runs nothing. A manual run always counts as
+  # changed, so "Run workflow" on beta still releases.
   detect-changes:
     name: keyboard
     uses: ./.github/workflows/job.detect-changes.yaml
     with:
       paths: |
-        **
+        app/**
+        tools/**
+        gradle/**
+        .github/**
+        build.gradle.kts
+        settings.gradle
+        gradle.properties
+        gradlew
+        gradlew.bat
 
   # The checks start right after detect-changes, in parallel.
   #
@@ -94,46 +103,6 @@ jobs:
       shell-paths: |
         .github
 
-  # Whether the change touches anything the tests or the APK are made from.
-  # Documentation, store texts, artwork and editor settings are left out,
-  # so a change to those only scans and lints. A manual run always counts
-  # as changed.
-  changes:
-    needs: [detect-changes]
-    if: needs.detect-changes.outputs.detected == 'true'
-    uses: ./.github/workflows/job.detect-changes.yaml
-    with:
-      paths: |
-        app/**
-        tools/**
-        gradle/**
-        .github/**
-        build.gradle.kts
-        settings.gradle
-        gradle.properties
-        gradlew
-        gradlew.bat
-
-  # Whether the change touches the app itself: the same paths without
-  # .github/**. A pipeline change is tested and built like any other, but
-  # only a change to the app is released; the pipeline pull requests show
-  # up in the changelog of the next release that is. A manual run always
-  # counts as changed, so "Run workflow" on beta still releases.
-  src-changes:
-    needs: [detect-changes]
-    if: needs.detect-changes.outputs.detected == 'true'
-    uses: ./.github/workflows/job.detect-changes.yaml
-    with:
-      paths: |
-        app/**
-        tools/**
-        gradle/**
-        build.gradle.kts
-        settings.gradle
-        gradle.properties
-        gradlew
-        gradlew.bat
-
   # Before the build, so the build can name the APK after the version.
   version:
     needs: [detect-changes]
@@ -151,11 +120,10 @@ jobs:
   # linked from README.md is down, and checks the dependencies against the
   # gradle.lockfiles; see .github/gradle/pipeline.init.gradle.
   test:
-    needs: [detect-changes, changes]
+    needs: [detect-changes]
     if: needs.detect-changes.outputs.detected == 'true'
     uses: ./.github/workflows/job.test-android.yaml
     with:
-      skip: ${{ needs.changes.outputs.detected != 'true' }}
       task: testRunTestsUnitTest
       arguments: >-
         --init-script .github/gradle/pipeline.init.gradle
@@ -166,11 +134,10 @@ jobs:
   # it only has to prove the code builds, and the signing key stays out of
   # runs that a pull request can change. Every other run signs.
   build:
-    needs: [detect-changes, version, changes]
+    needs: [detect-changes, version]
     if: needs.detect-changes.outputs.detected == 'true'
     uses: ./.github/workflows/job.build-android.yaml
     with:
-      skip: ${{ needs.changes.outputs.detected != 'true' }}
       task: assembleRelease
       apk-directory: app/build/outputs/apk/release
       sign: ${{ github.event_name != 'pull_request' }}
@@ -189,7 +156,7 @@ jobs:
   # required check. The release is not in its needs: it rightly skips.
   security-gate:
     name: keyboard
-    needs: [detect-changes, scan, lint, changes, src-changes, version, test, build]
+    needs: [detect-changes, scan, lint, version, test, build]
     if: always()
     uses: ./.github/workflows/job.security-gate.yaml
     with:
@@ -197,16 +164,14 @@ jobs:
       needs: ${{ toJSON(needs) }}
       detected: ${{ needs.detect-changes.outputs.detected }}
 
-  # Only `beta` is released: `version` says so, and says no for a commit
-  # that is released already. A change that leaves the app alone, such as
-  # documentation or the pipeline, is not released.
+  # Only `beta` is released, after the gate: `version` says so, and says no
+  # for a commit that is released already.
   release:
-    needs: [detect-changes, security-gate, version, build, src-changes]
+    needs: [detect-changes, security-gate, version, build]
     if: >-
       github.ref == 'refs/heads/beta'
       && needs.detect-changes.outputs.detected == 'true'
       && needs.version.outputs.publish == 'true'
-      && needs.src-changes.outputs.detected == 'true'
     permissions:
       contents: write
     uses: ./.github/workflows/job.release-github.yaml
