@@ -18,8 +18,8 @@ opengrep_sha256=${OPENGREP_SHA256:?}    # sha256 of its release asset
 # install it, folded into one log group.
 echo "::group::Install opengrep"
 download="$runner_temp/$(basename "$action_path").download"
-curl -sSfL -o "$download" \
-  "https://github.com/opengrep/opengrep/releases/download/v${opengrep_version}/opengrep_manylinux_x86"
-echo "${opengrep_sha256}  ${download}" | sha256sum --check --strict
+"$action_path/../../scripts/download.sh" \
+  "https://github.com/opengrep/opengrep/releases/download/v${opengrep_version}/opengrep_manylinux_x86" \
+  "$opengrep_sha256" "$download"
 install -m 0755 "$download" /usr/local/bin/opengrep
 echo "::endgroup::"

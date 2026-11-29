@@ -18,8 +18,8 @@ gitleaks_sha256=${GITLEAKS_SHA256:?}    # sha256 of its release asset
 # install it, folded into one log group.
 echo "::group::Install gitleaks"
 download="$runner_temp/$(basename "$action_path").download"
-curl -sSfL -o "$download" \
-  "https://github.com/gitleaks/gitleaks/releases/download/v${gitleaks_version}/gitleaks_${gitleaks_version}_linux_x64.tar.gz"
-echo "${gitleaks_sha256}  ${download}" | sha256sum --check --strict
+"$action_path/../../scripts/download.sh" \
+  "https://github.com/gitleaks/gitleaks/releases/download/v${gitleaks_version}/gitleaks_${gitleaks_version}_linux_x64.tar.gz" \
+  "$gitleaks_sha256" "$download"
 tar -xzf "$download" -C /usr/local/bin gitleaks
 echo "::endgroup::"

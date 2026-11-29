@@ -20,6 +20,12 @@ input_languages=${LANGUAGES?}           # input `languages`: empty means detect 
 opengrep_version=${OPENGREP_VERSION:?}  # pinned opengrep release
 opengrep_sha256=${OPENGREP_SHA256:?}    # sha256 of its release asset
 
+# ── defaults ────────────────────────────────────────────────────────────────
+# What an empty input means: the same as its `default:` in action.yml, which
+# prepare.bats holds it to. A value equal to it is marked in the heading.
+default_paths=.
+default_languages=""
+
 # ── helpers ─────────────────────────────────────────────────────────────────
 # box and inputs, which draw the heading. LC_ALL is set first, for the whole
 # script: ${#…} then counts characters, not bytes, and the rule packs sort
@@ -38,7 +44,7 @@ while IFS= read -r line; do
   line="${line%"${line##*[![:space:]]}"}"
   if [ -n "$line" ]; then printf '%s\0' "$line" >> "$paths"; fi
 done <<< "$input_paths"
-if [ ! -s "$paths" ]; then printf '.\0' > "$paths"; fi
+if [ ! -s "$paths" ]; then printf '%s\0' "$default_paths" > "$paths"; fi
 count=$(tr -cd '\0' < "$paths" | wc -c)
 if [ "$(tr -d '\0' < "$paths")" = . ] || [ "$(tr -d '\0' < "$paths")" = ./ ]; then
   scanning="scanning whole repository"
@@ -46,6 +52,15 @@ elif [ "$count" -eq 1 ]; then
   scanning="scanning 1 path"
 else
   scanning="scanning ${count} paths"
+fi
+
+# ── files ───────────────────────────────────────────────────────────────────
+# Fails before any download when the paths hold no tracked file: the scan
+# was asked for, so finding nothing means its paths are wrong.
+mapfile -d '' -t targets < "$paths"
+if [ -z "$(git ls-files -- "${targets[@]}" | head -n 1)" ]; then
+  echo "::error::no tracked file under the paths: $(tr '\0' ' ' < "$paths")"
+  exit 1
 fi
 
 # ── rule packs ──────────────────────────────────────────────────────────────
@@ -65,7 +80,6 @@ else
   packs[yaml]=1
   packs[generic]=1
   files="$runner_temp/scan-code-files"
-  mapfile -d '' -t targets < "$paths"
   git ls-files -z -- "${targets[@]}" > "$files"
   while IFS= read -r -d '' file; do
     name="${file##*/}"
@@ -95,13 +109,17 @@ fi
 printf '%s\n' "${!packs[@]}" | sort > "$runner_temp/scan-code.packs"
 
 # ── heading ─────────────────────────────────────────────────────────────────
-# The 8bit industries box, the inputs under it, and a blank line.
+# The 8bit industries box, the inputs, the configuration and the rule packs
+# under it, and a blank line. Empty `languages` reads as what it does.
 n=$(wc -l < "$runner_temp/scan-code.packs")
 if [ "$n" -eq 1 ]; then scanning="${scanning} · 1 rule pack"; else scanning="${scanning} · ${n} rule packs"; fi
 if [ "${#requested[@]}" -gt 0 ]; then how=given; else how=detected; fi
-languages="$(paste -sd ' ' "$runner_temp/scan-code.packs") (${how})"
+packs_list="$(paste -sd ' ' "$runner_temp/scan-code.packs") (${how})"
 box "8bit industries" "CODE SCANNER" "opengrep ${opengrep_version} · ${scanning}"
-inputs paths "$(tr '\0' '\n' < "$paths")" languages "$languages"
+languages=${input_languages:-detect}
+if [ "$input_languages" = "$default_languages" ]; then languages=$(mark "$languages" "(default)"); fi
+inputs paths "$(mark_default "$(tr '\0' '\n' < "$paths")" "$default_paths")" languages "$languages"
+info config "$(mark_config code-scanner.ignore)" "rule packs" "$packs_list"
 echo # a blank line closes the heading
 
 # ── outputs ─────────────────────────────────────────────────────────────────

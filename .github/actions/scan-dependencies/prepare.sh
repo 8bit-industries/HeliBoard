@@ -15,6 +15,11 @@ input_paths=${PATHS?}                         # input `paths`: one per line, emp
 osv_scanner_version=${OSV_SCANNER_VERSION:?}  # pinned osv-scanner release
 osv_scanner_sha256=${OSV_SCANNER_SHA256:?}    # sha256 of its release asset
 
+# ── defaults ────────────────────────────────────────────────────────────────
+# What an empty input means: the same as its `default:` in action.yml, which
+# prepare.bats holds it to. A value equal to it is marked in the heading.
+default_paths=.
+
 # ── helpers ─────────────────────────────────────────────────────────────────
 # box and inputs, which draw the heading.
 export LC_ALL=C.UTF-8 # ${#…} counts characters, not bytes
@@ -31,7 +36,7 @@ while IFS= read -r line; do
   line="${line%"${line##*[![:space:]]}"}"
   if [ -n "$line" ]; then printf '%s\0' "$line" >> "$paths"; fi
 done <<< "$input_paths"
-if [ ! -s "$paths" ]; then printf '.\0' > "$paths"; fi
+if [ ! -s "$paths" ]; then printf '%s\0' "$default_paths" > "$paths"; fi
 count=$(tr -cd '\0' < "$paths" | wc -c)
 if [ "$(tr -d '\0' < "$paths")" = . ] || [ "$(tr -d '\0' < "$paths")" = ./ ]; then
   scanning="scanning whole repository"
@@ -42,9 +47,11 @@ else
 fi
 
 # ── heading ─────────────────────────────────────────────────────────────────
-# The 8bit industries box, the inputs under it, and a blank line.
+# The 8bit industries box, the inputs and the configuration under it, and a
+# blank line.
 box "8bit industries" "DEPENDENCY SCANNER" "osv-scanner ${osv_scanner_version} · ${scanning}"
-inputs paths "$(tr '\0' '\n' < "$paths")"
+inputs paths "$(mark_default "$(tr '\0' '\n' < "$paths")" "$default_paths")"
+info config "$(mark_config dependency-scanner.toml)"
 echo # a blank line closes the heading
 
 # ── outputs ─────────────────────────────────────────────────────────────────

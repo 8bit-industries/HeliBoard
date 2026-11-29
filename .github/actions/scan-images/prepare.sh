@@ -10,7 +10,7 @@ set -euo pipefail
 # passes in through env:, and the runner's own variables.
 action_path=${GITHUB_ACTION_PATH:?}  # this action's directory
 github_output=${GITHUB_OUTPUT:?}     # file the step's outputs are appended to
-image_artifact=${IMAGE_ARTIFACT?}    # input `image-artifact`
+artifact=${ARTIFACT?}                # input `artifact`
 grype_version=${GRYPE_VERSION:?}     # pinned grype release
 grype_sha256=${GRYPE_SHA256:?}       # sha256 of its release asset
 
@@ -20,10 +20,19 @@ export LC_ALL=C.UTF-8 # ${#…} counts characters, not bytes
 # shellcheck source=../../scripts/box.sh
 . "$action_path/../../scripts/box.sh"
 
+# ── artifact ────────────────────────────────────────────────────────────────
+# None is a failure: job.scan.yaml runs this only with `images` on.
+if [ -z "$artifact" ]; then
+  echo "::error::no image-artifact given, but the image scan is on"
+  exit 1
+fi
+
 # ── heading ─────────────────────────────────────────────────────────────────
-# The 8bit industries box, the inputs under it, and a blank line.
-box "8bit industries" "IMAGE SCANNER" "grype ${grype_version} · image ${image_artifact}"
-inputs image-artifact "$image_artifact"
+# The 8bit industries box, the inputs and the configuration under it, and a
+# blank line.
+box "8bit industries" "IMAGE SCANNER" "grype ${grype_version} · image ${artifact}"
+inputs artifact "$artifact"
+info config "$(mark_config image-scanner.yaml)"
 echo # a blank line closes the heading
 
 # ── outputs ─────────────────────────────────────────────────────────────────

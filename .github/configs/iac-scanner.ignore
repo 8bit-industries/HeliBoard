@@ -1,0 +1,14 @@
+# Copy of the 8bit-industries default configuration iac-scanner.ignore.
+# Do not edit it here: change the source and copy it again, or
+# replace this file with the repository's own.
+# trivy 0.76.2 configuration for `🛡️ scan / 🏗️ iac`.
+# Docs: https://trivy.dev/latest/docs/configuration/filtering/#trivyignore
+#
+# The org default, used by any repository without its own
+# .github/configs/iac-scanner.ignore: nothing is ignored. A repository's own
+# file replaces this one. Prefer an inline `#trivy:ignore:<id>` with its reason
+# on the resource itself; list an id here only when it applies repository- wide,
+# one per line, with the reason above it:
+#
+# # every bucket here is public on purpose: it serves the website
+# AVD-AWS-0086

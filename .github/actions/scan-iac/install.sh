@@ -18,8 +18,8 @@ trivy_sha256=${TRIVY_SHA256:?}       # sha256 of its release asset
 # install it, folded into one log group.
 echo "::group::Install trivy"
 download="$runner_temp/$(basename "$action_path").download"
-curl -sSfL -o "$download" \
-  "https://github.com/aquasecurity/trivy/releases/download/v${trivy_version}/trivy_${trivy_version}_Linux-64bit.tar.gz"
-echo "${trivy_sha256}  ${download}" | sha256sum --check --strict
+"$action_path/../../scripts/download.sh" \
+  "https://github.com/aquasecurity/trivy/releases/download/v${trivy_version}/trivy_${trivy_version}_Linux-64bit.tar.gz" \
+  "$trivy_sha256" "$download"
 tar -xzf "$download" -C /usr/local/bin trivy
 echo "::endgroup::"

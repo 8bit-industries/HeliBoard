@@ -5,45 +5,82 @@ name: job.scan
 on:
   workflow_call:
     inputs:
-      image-artifact:
+      # Per subject: a boolean named after it that runs it (on, except
+      # `images`, which needs an artifact), then what it covers, one path per
+      # line, relative to the checkout. One set per subject, so narrowing or
+      # switching off one scan leaves the others whole.
+      secrets:
+        description: Run `🛡️ scan / 🤫 secrets`.
+        type: boolean
+        default: true
+      secrets-paths:
         description: >-
-          Name of an artifact of this run holding image.tar, the output of
-          `docker save` for the image to scan. Empty skips `scan / images`.
+          Paths whose git history `🛡️ scan / 🤫 secrets` scans. Defaults to the
+          whole history.
         type: string
-        default: ""
-      # What each scan covers, one path per line, relative to the checkout.
-      # One input per subject, so narrowing one scan leaves the others whole.
-      # `scan / secrets` scans git history and `scan / images` an artifact,
-      # so neither takes paths.
+        default: .
+
+      workflows:
+        description: Run `🛡️ scan / 📜 workflows`.
+        type: boolean
+        default: true
       workflows-paths:
-        description: Directories or files for `scan / workflows`. Defaults to the whole checkout.
+        description: Directories or files for `🛡️ scan / 📜 workflows`. Defaults to the whole checkout.
         type: string
         default: .
+
+      dependencies:
+        description: Run `🛡️ scan / 🕸️ dependencies`.
+        type: boolean
+        default: true
       dependencies-paths:
-        description: Directories searched for lockfiles by `scan / dependencies`. Defaults to the whole checkout.
+        description: Directories searched for lockfiles by `🛡️ scan / 🕸️ dependencies`. Defaults to the whole checkout.
         type: string
         default: .
+
+      code:
+        description: Run `🛡️ scan / 🐛 code`.
+        type: boolean
+        default: true
       code-paths:
-        description: Directories or files for `scan / code`. Defaults to the whole checkout.
+        description: Directories or files for `🛡️ scan / 🐛 code`. Defaults to the whole checkout.
         type: string
         default: .
       code-languages:
         description: >-
-          Rule packs for `scan / code`, e.g. "terraform bash". Empty (the
+          Rule packs for `🛡️ scan / 🐛 code`, e.g. "terraform bash". Empty (the
           default) detects them from the tracked files under code-paths.
         type: string
         default: ""
+
+      iac:
+        description: Run `🛡️ scan / 🏗️ iac`.
+        type: boolean
+        default: true
       iac-paths:
-        description: Directories or files for `scan / iac`. Defaults to the whole checkout.
+        description: Directories or files for `🛡️ scan / 🏗️ iac`. Defaults to the whole checkout.
         type: string
         default: .
+
+      # `🛡️ scan / 🐳 images` scans an artifact, so it takes no paths.
+      images:
+        description: Run `🛡️ scan / 🐳 images`; needs `image-artifact`.
+        type: boolean
+        default: false
+      image-artifact:
+        description: >-
+          Name of an artifact of this run holding image.tar, the output of
+          `docker save` for the image to scan. Required with `images`.
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
   secrets:
-    name: secrets
+    name: 🤫 secrets
+    if: inputs.secrets
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,9 +88,12 @@ jobs:
           fetch-depth: 0 # scans history, not just the diff
           persist-credentials: false
       - uses: ./.github/actions/scan-secrets
+        with:
+          paths: ${{ inputs.secrets-paths }}
 
   workflows:
-    name: workflows
+    name: 📜 workflows
+    if: inputs.workflows
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,7 +104,8 @@ jobs:
           paths: ${{ inputs.workflows-paths }}
 
   dependencies:
-    name: dependencies
+    name: 🕸️ dependencies
+    if: inputs.dependencies
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,7 +116,8 @@ jobs:
           paths: ${{ inputs.dependencies-paths }}
 
   code:
-    name: code
+    name: 🐛 code
+    if: inputs.code
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,7 +129,8 @@ jobs:
           languages: ${{ inputs.code-languages }}
 
   iac:
-    name: iac
+    name: 🏗️ iac
+    if: inputs.iac
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,22 +140,22 @@ jobs:
         with:
           paths: ${{ inputs.iac-paths }}
 
-  # Skipped without an image, which a required check counts as passed. The
-  # image is an artifact, so the source is not checked out; only
-  # .github/configs, for the repository's own grype.yaml, and .github/actions
-  # and .github/scripts, where scan-images and the scripts it runs live.
+  # With `images` on and no `image-artifact`, scan-images fails in its
+  # first step.
   images:
-    name: images
-    if: inputs.image-artifact != ''
+    name: 🐳 images
+    if: inputs.images
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The image is an artifact, so only .github/configs is checked out,
+          # plus the action and its scripts for the `./` step here.
           sparse-checkout: |
             .github/configs
             .github/actions
             .github/scripts
       - uses: ./.github/actions/scan-images
         with:
-          image-artifact: ${{ inputs.image-artifact }}
+          artifact: ${{ inputs.image-artifact }}

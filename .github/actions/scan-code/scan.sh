@@ -30,11 +30,11 @@ done < "$runner_temp/scan-code.packs"
 # with no flag for another path: copy it there. A root .semgrepignore
 # replaces opengrep's built-in ignores, which is why the default
 # repeats them.
-ignore=.github/configs/semgrepignore
-if [ ! -f "$ignore" ]; then ignore="$action_path/../../configs/semgrepignore"; fi
+ignore=.github/configs/code-scanner.ignore
+if [ ! -f "$ignore" ]; then ignore="$action_path/../../configs/code-scanner.ignore"; fi
 echo "Config: $ignore"
 if [ -f .semgrepignore ]; then
-  echo "::warning file=.semgrepignore::replaced by ${ignore}; keep the repository's ignores in .github/configs/semgrepignore"
+  echo "::warning file=.semgrepignore::replaced by ${ignore}; keep the repository's ignores in .github/configs/code-scanner.ignore"
 fi
 cp "$ignore" .semgrepignore
 

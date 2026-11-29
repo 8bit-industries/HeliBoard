@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # Copy of the 8bit-industries shared script report-scan.sh; change the source and copy it again.
-# Report a scan from its SARIF files: one annotation per finding (inline on
-# the pull request's changed lines), a result box with a link to the job
-# summary, a list in the log, and a table in the job summary. Reports only:
-# whether the scan failed is the scan step's outcome, passed in, and this
-# never fails the step itself.
+# Report a scan or a lint from its SARIF files: one annotation per finding
+# (inline on the pull request's changed lines), a result box with a link to
+# the job summary, a list in the log, and a table in the job summary. Reports
+# only: whether it failed is the scan or lint step's outcome, passed in, and
+# this never fails the step itself.
 #
-# Run by each scan-* action as its last step, with `if: always()`, as
-# "$GITHUB_ACTION_PATH/../../scripts/report-scan.sh": from the same checkout
-# as the action, so a change here is tested with the scans.
+# Run by each scan-* and lint-* action as its last step, with `if: always()`,
+# as "$GITHUB_ACTION_PATH/../../scripts/report-scan.sh": from the same
+# checkout as the action, so a change here is tested with the scans and lints.
 set -euo pipefail
 
 # ── parameters ──────────────────────────────────────────────────────────────
-# Everything this script reads from the environment: what the scan
+# Everything this script reads from the environment: what the scan or lint
 # action's Report step passes in through env:, and the runner's own variables.
 runner_temp=${RUNNER_TEMP:?}             # the runner's scratch directory
 step_summary=${GITHUB_STEP_SUMMARY:?}    # file the job summary is appended to
@@ -22,6 +22,7 @@ repository=${GITHUB_REPOSITORY:?}        # owner/name
 run_id=${GITHUB_RUN_ID:?}                # this workflow run
 run_attempt=${GITHUB_RUN_ATTEMPT:?}      # its attempt
 title=${TITLE:?}                         # what scanned, as in its heading, e.g. CODE SCANNER
+kind=${KIND:-scan}                       # scan or lint, for the wording of the result box and summary
 tool=${TOOL?}                            # tool and version, e.g. opengrep 1.33.1, for the job summary; empty when Prepare failed
 reports_dir=${REPORTS?}                  # directory of the scan's *.sarif; empty or missing means no findings
 outcome=${OUTCOME?}                      # the scan step's outcome, steps.<id>.outcome
@@ -45,6 +46,13 @@ max_annotations=50
 max_rows=200
 
 case "$default_level" in error|warning|note) ;; *) default_level=warning ;; esac
+
+# ── wording ─────────────────────────────────────────────────────────────────
+# What ran, for the result box and the summary: a scanner or a linter.
+case "$kind" in
+  lint) tool_noun=linter took="Lint took" ;;
+  *) tool_noun=scanner took="Scan took" ;;
+esac
 
 # ── findings ────────────────────────────────────────────────────────────────
 # Every finding of every report, flattened into one JSON file.
@@ -156,7 +164,7 @@ case "$outcome" in
   failure)
     mark="✖" state="failed"
     if [ "$total" -eq 0 ]; then
-      what="the scanner itself, see the log above"
+      what="the ${tool_noun} itself, see the log above"
     else
       what="$(plural "$total" finding)"
     fi
@@ -171,7 +179,7 @@ if [ "${#counts[@]}" -gt 0 ]; then
   joined=$(printf ' · %s' "${counts[@]}")
   detail="${joined# · }"
 fi
-if [ -n "$duration" ]; then detail="${detail:+${detail} · }Scan took ${duration}"; fi
+if [ -n "$duration" ]; then detail="${detail:+${detail} · }${took} ${duration}"; fi
 box "8bit industries" "$title" "${mark} ${state} · ${what}" "$detail"
 
 # ── summary link ────────────────────────────────────────────────────────────
@@ -211,6 +219,6 @@ fi
     fi
     echo
   fi
-  echo "${tool}${duration:+ · scan took ${duration}}"
+  echo "${tool}${duration:+ · ${took,} ${duration}}"
   echo
 } >> "$step_summary"

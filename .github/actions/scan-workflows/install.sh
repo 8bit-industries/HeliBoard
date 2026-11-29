@@ -18,8 +18,8 @@ zizmor_sha256=${ZIZMOR_SHA256:?}     # sha256 of its release asset
 # install it, folded into one log group.
 echo "::group::Install zizmor"
 download="$runner_temp/$(basename "$action_path").download"
-curl -sSfL -o "$download" \
-  "https://github.com/zizmorcore/zizmor/releases/download/v${zizmor_version}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
-echo "${zizmor_sha256}  ${download}" | sha256sum --check --strict
+"$action_path/../../scripts/download.sh" \
+  "https://github.com/zizmorcore/zizmor/releases/download/v${zizmor_version}/zizmor-x86_64-unknown-linux-gnu.tar.gz" \
+  "$zizmor_sha256" "$download"
 tar -xzf "$download" -C /usr/local/bin zizmor
 echo "::endgroup::"
