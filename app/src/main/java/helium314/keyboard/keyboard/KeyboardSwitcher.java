@@ -12,28 +12,29 @@ import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.content.res.Resources;
-import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.AnimationUtils;
+import android.view.inputmethod.CursorAnchorInfo;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodSubtype;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import helium314.keyboard.event.Event;
 import helium314.keyboard.keyboard.clipboard.ClipboardHistoryView;
+import helium314.keyboard.keyboard.emoji.EmojiKeyNavigation;
 import helium314.keyboard.keyboard.emoji.EmojiPalettesView;
 import helium314.keyboard.keyboard.internal.KeyboardState;
 import helium314.keyboard.keyboard.internal.LayoutDirective;
@@ -64,6 +65,8 @@ import helium314.keyboard.latin.utils.ToolbarMode;
 
 public final class KeyboardSwitcher {
     private static final String TAG = KeyboardSwitcher.class.getSimpleName();
+    private static final int BRIEF_TOAST_MILLIS = 2000;
+    private static final int LONG_TOAST_MILLIS = 3500;
 
     private InputView mCurrentInputView;
     private KeyboardWrapperView mKeyboardViewWrapper;
@@ -76,7 +79,9 @@ public final class KeyboardSwitcher {
     private SuggestionStripView mSuggestionStripView;
     private FrameLayout mStripContainer;
     private ClipboardHistoryView mClipboardHistoryView;
-    private TextView mFakeToastView;
+    private FakeToastStack mFakeToasts;
+    /** The last language toast up to API 32, see {@link #showLanguageToast}. */
+    private Toast mLanguageToast;
     private ImageView mBackgroundGatheringIndicator;
     private LatinIME mLatinIME;
     private RichInputMethodManager mRichImm;
@@ -243,7 +248,8 @@ public final class KeyboardSwitcher {
         // @see #getVisibleKeyboardView() and
         // @see LatinIME#onComputeInset(android.inputmethodservice.InputMethodService.Insets)
         mMainKeyboardFrame.setVisibility(visibility);
-        mKeyboardViewWrapper.setVisibility(Settings.getInstance().readShowToolbarOnly() ? View.GONE : View.VISIBLE);
+        setKeyboardViewWrapperVisibility(Settings.getInstance().readShowToolbarOnly() && toggleState == KeyboardSwitchState.OTHER
+                ? View.GONE : View.VISIBLE);
         mEmojiPalettesView.setVisibility(View.GONE);
         mEmojiPalettesView.stopEmojiPalettes();
         mEmojiTabStripView.setVisibility(View.GONE);
@@ -251,6 +257,19 @@ public final class KeyboardSwitcher {
         mSuggestionStripView.setVisibility(stripVisibility);
         mClipboardHistoryView.setVisibility(View.GONE);
         mClipboardHistoryView.stopClipboardHistory();
+    }
+
+    /** Sets the visibility of the keyboard wrapper, and lets the main keyboard frame recompute the space it reserves
+     *  for the system's bottom bar, which depends on it. */
+    private void setKeyboardViewWrapperVisibility(final int visibility) {
+        if (mKeyboardViewWrapper.getVisibility() == visibility) return;
+        mKeyboardViewWrapper.setVisibility(visibility);
+        mMainKeyboardFrame.requestApplyInsets();
+    }
+
+    /** Space at the bottom of the main keyboard frame reserved for the system's bottom bar, see {@link #onCreateInputView}. */
+    public int getMainKeyboardFrameBottomPadding() {
+        return mMainKeyboardFrame == null ? 0 : mMainKeyboardFrame.getPaddingBottom();
     }
 
     public void toggleLayout(@NonNull LayoutDirective.Utility layout, int autoCapsFlags, @Nullable RecapitalizeMode recapitalizeMode) {
@@ -282,7 +301,8 @@ public final class KeyboardSwitcher {
         boolean hidden = !isShowingEmojiPalettes() && !isShowingClipboardHistory()
                 && (mKeyboardLayoutSet == null
                 || mKeyboardView == null
-                || !mKeyboardView.isShown());
+                || !mKeyboardView.isShown())
+                && (mStripContainer == null || !mStripContainer.isShown());
         if (hidden) {
             return KeyboardSwitchState.HIDDEN;
         } else if (isShowingEmojiPalettes()) {
@@ -299,8 +319,10 @@ public final class KeyboardSwitcher {
         KeyboardSwitchState currentState = getKeyboardSwitchState();
         Log.w(TAG, "onToggleKeyboard() : Current = " + currentState + " : Toggle = " + toggleState);
         if (currentState == toggleState) {
-            mLatinIME.stopShowingInputView();
-            mLatinIME.hideWindow();
+            if (!Settings.getInstance().readShowToolbarOnly()) {
+                mLatinIME.stopShowingInputView();
+                mLatinIME.hideWindow();
+            }
             resetKeyboardStateToAlphabet();
         } else {
             mLatinIME.startShowingInputView(true);
@@ -391,34 +413,38 @@ public final class KeyboardSwitcher {
             toast.setGravity(Gravity.CENTER, 0, 0);
             toast.show();
         } else {
-            final int toastLength = briefToast ? 2000 : 3500;
-            showFakeToast(text, toastLength);
+            final int toastLength = briefToast ? BRIEF_TOAST_MILLIS : LONG_TOAST_MILLIS;
+            if (mFakeToasts != null) mFakeToasts.show(text, toastLength);
         }
+    }
+
+    /**
+     * Shows the name of the current language, for when nothing else on screen shows it.
+     * From API 33 on this is one pill below the other messages that changes its text in place, see
+     * {@link FakeToastStack#showLanguage}.
+     */
+    public void showLanguageToast(final String languageName) {
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+            // system toasts queue up, switching quickly would show the old languages one after another
+            if (mLanguageToast != null) mLanguageToast.cancel();
+            mLanguageToast = Toast.makeText(mLatinIME, languageName, Toast.LENGTH_SHORT);
+            mLanguageToast.setGravity(Gravity.CENTER, 0, 0);
+            mLanguageToast.show();
+        } else if (mFakeToasts != null) {
+            mFakeToasts.showLanguage(languageName, BRIEF_TOAST_MILLIS);
+        }
+    }
+
+    /**
+     * Where the app's text field is, so that messages can avoid covering it.
+     * Null when input starts in a new field, as the last position is then invalid.
+     */
+    public void onCursorAnchorInfo(@Nullable final CursorAnchorInfo info) {
+        if (mFakeToasts != null) mFakeToasts.onCursorAnchorInfo(info);
     }
 
     private static int getSecondaryStripVisibility() {
         return Settings.getValues().isSecondaryStripVisible()? View.VISIBLE : View.GONE;
-    }
-
-    // Displays a toast-like message with the provided text for a specified duration.
-    private void showFakeToast(final String text, final int timeMillis) {
-        if (mFakeToastView.getVisibility() == View.VISIBLE) return;
-
-        final Drawable appIcon = mFakeToastView.getCompoundDrawables()[0];
-        if (appIcon != null) {
-            final int bound = mFakeToastView.getLineHeight();
-            appIcon.setBounds(0, 0, bound, bound);
-            mFakeToastView.setCompoundDrawables(appIcon, null, null, null);
-        }
-        mFakeToastView.setText(text);
-        mFakeToastView.setVisibility(View.VISIBLE);
-        mFakeToastView.bringToFront();
-        mFakeToastView.startAnimation(AnimationUtils.loadAnimation(mLatinIME, R.anim.fade_in));
-
-        mFakeToastView.postDelayed(() -> {
-            mFakeToastView.startAnimation(AnimationUtils.loadAnimation(mLatinIME, R.anim.fade_out));
-            mFakeToastView.setVisibility(View.GONE);
-        }, timeMillis);
     }
 
     public void setBackgroundGatheringIndicator(boolean enabled, boolean hasData, boolean saving) {
@@ -468,6 +494,18 @@ public final class KeyboardSwitcher {
 
     public boolean isShowingEmojiPalettes() {
         return mEmojiPalettesView != null && mEmojiPalettesView.isShown();
+    }
+
+    /** Hardware keys for the emoji view, whether it is showing or not. Null until the view exists. */
+    @Nullable
+    public EmojiKeyNavigation getEmojiKeyNavigation() {
+        return mEmojiPalettesView == null ? null : mEmojiPalettesView.getKeyNavigation();
+    }
+
+    /** Hardware keys for the inline emoji search results in the suggestion strip. Null until the strip exists. */
+    @Nullable
+    public EmojiKeyNavigation getSuggestionStripKeyNavigation() {
+        return mSuggestionStripView == null ? null : mSuggestionStripView.getKeyNavigation();
     }
 
     public boolean isShowingClipboardHistory() {
@@ -551,7 +589,9 @@ public final class KeyboardSwitcher {
         mMainKeyboardFrame = mCurrentInputView.findViewById(R.id.main_keyboard_frame);
         mEmojiPalettesView = mCurrentInputView.findViewById(R.id.emoji_palettes_view);
         mClipboardHistoryView = mCurrentInputView.findViewById(R.id.clipboard_history_view);
-        mFakeToastView = mCurrentInputView.findViewById(R.id.fakeToast);
+        // messages showing in the old input view are lost; the app reports its text field again (InputLogic.startInput)
+        if (mFakeToasts != null) mFakeToasts.clear();
+        mFakeToasts = new FakeToastStack(mCurrentInputView, mCurrentInputView.findViewById(R.id.fake_toast_stack), mMainKeyboardFrame);
 
         mKeyboardViewWrapper = mCurrentInputView.findViewById(R.id.keyboard_view_wrapper);
         mKeyboardViewWrapper.setKeyboardActionListener(mLatinIME.mKeyboardActionListener);
@@ -568,6 +608,18 @@ public final class KeyboardSwitcher {
         mSuggestionStripView = mCurrentInputView.findViewById(R.id.suggestion_strip_view);
         mStripContainer = mCurrentInputView.findViewById(R.id.strip_container);
         mBackgroundGatheringIndicator = mCurrentInputView.findViewById(R.id.backgroundGatheringIndicator);
+
+        // The input method window extends behind the system's bottom bar, and only the views inside the keyboard wrapper
+        // reserve that space (fitsSystemWindows). When only the toolbar is shown, the wrapper is gone and the frame has
+        // to reserve the space, or the toolbar is drawn behind the bar. The insets are not consumed, so the views in the
+        // wrapper still get them.
+        final View keyboardViewWrapper = mKeyboardViewWrapper;
+        ViewCompat.setOnApplyWindowInsetsListener(mMainKeyboardFrame, (view, insets) -> {
+            final boolean reserve = keyboardViewWrapper.getVisibility() == View.GONE && !Settings.getValues().mIsFloatingKeyboard;
+            final int bottom = reserve ? insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom : 0;
+            view.setPadding(view.getPaddingLeft(), view.getPaddingTop(), view.getPaddingRight(), bottom);
+            return insets;
+        });
 
         prefs.registerOnSharedPreferenceChangeListener(mSuggestionStripView);
         prefs.registerOnSharedPreferenceChangeListener(mClipboardHistoryView);
@@ -647,6 +699,7 @@ public final class KeyboardSwitcher {
             if (DEBUG_ACTION) {
                 Log.d(TAG, "setEmojiKeyboard");
             }
+            setKeyboardViewWrapperVisibility(View.VISIBLE);
             mMainKeyboardFrame.setVisibility(View.VISIBLE);
             // The visibility of {@link #mKeyboardView} must be aligned with {@link #MainKeyboardFrame}.
             // @see #getVisibleKeyboardView() and
@@ -667,6 +720,7 @@ public final class KeyboardSwitcher {
             if (DEBUG_ACTION) {
                 Log.d(TAG, "setClipboardKeyboard");
             }
+            setKeyboardViewWrapperVisibility(View.VISIBLE);
             mMainKeyboardFrame.setVisibility(View.VISIBLE);
             // The visibility of {@link #mKeyboardView} must be aligned with {@link #MainKeyboardFrame}.
             // @see #getVisibleKeyboardView() and
@@ -739,6 +793,8 @@ public final class KeyboardSwitcher {
                 SettingsKt.setFloatingKeyboardEnabled(mThemeContext, enabled);
             if (enabled) FloatingKeyboardUtils.setFloating(mCurrentInputView);
             else FloatingKeyboardUtils.disableFloating(mCurrentInputView);
+            // the space reserved for the system's bottom bar in toolbar-only mode depends on floating
+            if (mMainKeyboardFrame != null) mMainKeyboardFrame.requestApplyInsets();
             setBackgroundGatheringIndicatorPosition();
         }
 

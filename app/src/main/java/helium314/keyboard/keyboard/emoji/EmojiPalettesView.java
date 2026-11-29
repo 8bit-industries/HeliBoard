@@ -6,13 +6,16 @@
 
 package helium314.keyboard.keyboard.emoji;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
+import android.graphics.Rect;
 import android.util.AttributeSet;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -22,6 +25,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
@@ -91,6 +95,14 @@ public final class EmojiPalettesView extends LinearLayout
                     var recyclerView = mViews.get(position);
                     if (recyclerView != null) {
                         updateState(recyclerView, categoryId);
+                    }
+                }
+
+                @Override
+                public void onPageScrollStateChanged(int state) {
+                    if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                        // the category's pages are laid out now
+                        mKeyNavigation.onCategoryShown();
                     }
                 }
             });
@@ -200,6 +212,9 @@ public final class EmojiPalettesView extends LinearLayout
     private KeyboardActionListener mKeyboardActionListener = KeyboardActionListener.EMPTY_LISTENER;
     private final EmojiCategory mEmojiCategory;
     private ViewPager2 mPager;
+    private final EmojiKeyNavigation mKeyNavigation = new EmojiKeyNavigation(new KeyNavigationGrid());
+    // the emoji selected by the hardware keyboard navigation
+    @Nullable private Key mSelectedKey;
 
     public EmojiPalettesView(final Context context, final AttributeSet attrs) {
         this(context, attrs, R.attr.emojiPalettesViewStyle);
@@ -326,6 +341,11 @@ public final class EmojiPalettesView extends LinearLayout
     }
 
     @Override
+    public boolean isSelectedByHardwareKeyboard(final Key key) {
+        return key == mSelectedKey;
+    }
+
+    @Override
     public void onRemoveRecentsKey(Key key)
     {
         getRecentsKeyboard().removeRecentsKey(key);
@@ -370,6 +390,8 @@ public final class EmojiPalettesView extends LinearLayout
         mEmojiCategory.reloadRecents(); // in case recents changed from outside emoji keyboards
         setupSidePadding();
         initDictionaryFacilitator();
+        final SettingsValues sv = Settings.getValues();
+        mKeyNavigation.onViewStarted(sv.mEnableHardwareKeyboard && sv.mHasHardwareKeyboard);
     }
 
     private void addRecentKey(Key key) {
@@ -420,6 +442,7 @@ public final class EmojiPalettesView extends LinearLayout
     }
 
     public void stopEmojiPalettes() {
+        mKeyNavigation.reset();
         if (!initialized) return;
         getRecentsKeyboard().flushPendingRecentKeys();
     }
@@ -430,6 +453,229 @@ public final class EmojiPalettesView extends LinearLayout
 
     public void setKeyboardActionListener(final KeyboardActionListener listener) {
         mKeyboardActionListener = listener;
+    }
+
+    /** Lets a hardware keyboard use this view. */
+    @NonNull
+    public EmojiKeyNavigation getKeyNavigation() {
+        return mKeyNavigation;
+    }
+
+    /** The list of pages of the shown category, null while it is not laid out. */
+    @Nullable
+    private RecyclerView getCurrentPageList() {
+        if (mPager == null) return null;
+        final RecyclerView categories = (RecyclerView) mPager.getChildAt(0);
+        final RecyclerView.ViewHolder holder = categories.findViewHolderForAdapterPosition(mPager.getCurrentItem());
+        return holder == null ? null : holder.itemView.findViewById(R.id.emoji_keyboard_list);
+    }
+
+    /** Redraws the pages of all categories that are laid out, the old selection may be on any of them. */
+    private void invalidatePages() {
+        if (mPager == null) return;
+        final RecyclerView categories = (RecyclerView) mPager.getChildAt(0);
+        for (int i = 0; i < categories.getChildCount(); i++) {
+            final RecyclerView pages = categories.getChildAt(i).findViewById(R.id.emoji_keyboard_list);
+            if (pages == null) continue;
+            for (int j = 0; j < pages.getChildCount(); j++) {
+                if (pages.getChildAt(j) instanceof EmojiPageKeyboardView page) page.invalidateAllKeys();
+            }
+        }
+    }
+
+    /**
+     * The emoji view for {@link EmojiKeyNavigation}. A cell is an emoji of the shown category, numbered through
+     * all its pages. It works on the keyboards of the pages, which exist whether a page is laid out or not.
+     */
+    private final class KeyNavigationGrid implements EmojiKeyNavigation.Grid {
+        // the page showing the variants opened from the hardware keyboard, and the variants
+        @Nullable private EmojiPageKeyboardView mVariantsView;
+        @Nullable private List<Key> mVariantKeys;
+
+        @Override
+        public boolean isShown() {
+            return EmojiPalettesView.this.isShown();
+        }
+
+        @Override
+        public int currentCategory() {
+            return mEmojiCategory.getCurrentCategory().ordinal();
+        }
+
+        private DynamicGridKeyboard getPage(final int page) {
+            return mEmojiCategory.getKeyboardFromAdapterPosition(mEmojiCategory.getCurrentCategory(), page);
+        }
+
+        private int getPageCount() {
+            return mEmojiCategory.getCurrentCategoryPageCount();
+        }
+
+        @NonNull
+        @Override
+        public List<EmojiGrid.Cell> cells() {
+            final List<EmojiGrid.Cell> cells = new ArrayList<>();
+            int pageTop = 0; // the pages are stacked, so are their rows
+            for (int page = 0; page < getPageCount(); page++) {
+                final DynamicGridKeyboard keyboard = getPage(page);
+                for (final Key key : keyboard.getSortedKeys()) {
+                    cells.add(new EmojiGrid.Cell(key.getX(), pageTop + key.getY()));
+                }
+                pageTop += keyboard.getOccupiedHeight();
+            }
+            return cells;
+        }
+
+        /** @return the page of the cell and its index on that page, null if there is no such cell */
+        @Nullable
+        private int[] locate(final int cell) {
+            if (cell < 0) return null;
+            int first = 0;
+            for (int page = 0; page < getPageCount(); page++) {
+                final int count = getPage(page).getSortedKeys().size();
+                if (cell < first + count) return new int[] { page, cell - first };
+                first += count;
+            }
+            return null;
+        }
+
+        @Nullable
+        private Key getKey(@Nullable final int[] location) {
+            return location == null ? null : getPage(location[0]).getSortedKeys().get(location[1]);
+        }
+
+        @Nullable
+        private EmojiPageKeyboardView getPageView(final int page) {
+            final RecyclerView list = getCurrentPageList();
+            if (list == null || list.getLayoutManager() == null) return null;
+            final View view = list.getLayoutManager().findViewByPosition(page);
+            return view instanceof EmojiPageKeyboardView pageView ? pageView : null;
+        }
+
+        @Override
+        public int firstVisibleCell() {
+            final RecyclerView list = getCurrentPageList();
+            // not laid out yet: the page the list is scrolled to when it is
+            int firstPage = mEmojiCategory.getCurrentCategoryPageId();
+            if (list != null && list.getLayoutManager() instanceof LinearLayoutManager layoutManager) {
+                final int completelyVisible = layoutManager.findFirstCompletelyVisibleItemPosition();
+                firstPage = Math.max(0, completelyVisible >= 0 ? completelyVisible : layoutManager.findFirstVisibleItemPosition());
+            }
+            int cell = 0;
+            if (firstPage >= getPageCount()) firstPage = 0;
+            for (int page = 0; page < firstPage; page++) {
+                cell += getPage(page).getSortedKeys().size();
+            }
+            return cell;
+        }
+
+        @Override
+        public void select(final int cell) {
+            final int[] location = locate(cell);
+            mSelectedKey = getKey(location);
+            invalidatePages();
+            if (mSelectedKey != null) scrollOnScreen(location[0], mSelectedKey);
+        }
+
+        // A page that is not laid out yet is drawn with the selection when the list lays it out.
+        private void scrollOnScreen(final int page, @NonNull final Key key) {
+            final RecyclerView list = getCurrentPageList();
+            if (list == null || !(list.getLayoutManager() instanceof LinearLayoutManager layoutManager)) return;
+            final Rect keyRect = new Rect(key.getX(), key.getY(), key.getX() + key.getWidth(), key.getY() + key.getHeight());
+            final EmojiPageKeyboardView pageView = getPageView(page);
+            if (pageView != null) {
+                keyRect.offset(pageView.getPaddingLeft(), pageView.getPaddingTop());
+                list.requestChildRectangleOnScreen(pageView, keyRect, true);
+                return;
+            }
+            final boolean below = page > layoutManager.findLastVisibleItemPosition();
+            final int listHeight = list.getHeight() - list.getPaddingTop() - list.getPaddingBottom();
+            // the row of the key at the bottom when moving down, at the top when moving up
+            layoutManager.scrollToPositionWithOffset(page, below ? listHeight - keyRect.bottom : -keyRect.top);
+        }
+
+        @Override
+        public void enter(final int cell) {
+            final Key key = getKey(locate(cell));
+            if (key != null) onReleaseKey(key);
+        }
+
+        @Override
+        public void showCategory(final int offset) {
+            final List<EmojiCategory.CategoryProperties> categories = mEmojiCategory.getShownCategories();
+            final int current = mEmojiCategory.getTabIdFromCategoryId(mEmojiCategory.getCurrentCategory());
+            setCurrentCategory(categories.get(Math.floorMod(current + offset, categories.size())).getCategory(), false);
+            updateEmojiCategoryPageIdView();
+        }
+
+        @Override
+        public void close() {
+            mKeyboardActionListener.onCodeInput(KeyCode.ALPHA, NOT_A_COORDINATE, NOT_A_COORDINATE, false);
+        }
+
+        @Override
+        public int openVariants(final int cell) {
+            final int[] location = locate(cell);
+            final Key key = getKey(location);
+            final EmojiPageKeyboardView pageView = key == null ? null : getPageView(location[0]);
+            if (pageView == null) return -1;
+            final int variant = pageView.showVariants(key);
+            if (variant == -1) return -1;
+            mVariantsView = pageView;
+            mVariantKeys = pageView.getVariantKeys();
+            return variant;
+        }
+
+        @NonNull
+        @Override
+        public List<EmojiGrid.Cell> variantCells() {
+            final List<EmojiGrid.Cell> cells = new ArrayList<>();
+            if (mVariantKeys != null) {
+                for (final Key key : mVariantKeys) cells.add(new EmojiGrid.Cell(key.getX(), key.getY()));
+            }
+            return cells;
+        }
+
+        @Override
+        public void selectVariant(final int variant) {
+            if (mVariantsView != null && mVariantKeys != null) mVariantsView.selectVariant(mVariantKeys.get(variant));
+        }
+
+        @Override
+        public void enterVariant(final int variant) {
+            if (mVariantsView != null && mVariantKeys != null) mVariantsView.enterVariant(mVariantKeys.get(variant));
+            forgetVariants();
+        }
+
+        @Override
+        public void closeVariants() {
+            if (mVariantsView != null) mVariantsView.dismissVariants();
+            forgetVariants();
+        }
+
+        private void forgetVariants() {
+            mVariantsView = null;
+            mVariantKeys = null;
+        }
+
+        @Override
+        public boolean isShowingVariants() {
+            return mVariantsView != null && mVariantsView.isShowingPopupKeysPanel();
+        }
+
+        @Override
+        public long longPressTimeout() {
+            return Settings.getValues().mKeyLongpressTimeout;
+        }
+
+        @Override
+        public boolean postDelayed(@NonNull final Runnable action, final long delayMillis) {
+            return EmojiPalettesView.this.postDelayed(action, delayMillis);
+        }
+
+        @Override
+        public boolean removeCallbacks(@NonNull final Runnable action) {
+            return EmojiPalettesView.this.removeCallbacks(action);
+        }
     }
 
     private void updateEmojiCategoryPageIdView() {

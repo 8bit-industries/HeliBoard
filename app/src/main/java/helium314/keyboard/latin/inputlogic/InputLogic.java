@@ -2726,7 +2726,8 @@ public final class InputLogic {
         }
     }
 
-    private static boolean isInlineEmojiSearchAction() {
+    /** Whether the suggestion strip shows inline emoji search results, or will once they are found. */
+    public static boolean isInlineEmojiSearchAction() {
         var keyboard = KeyboardSwitcher.getInstance().getKeyboard();
         var internalAction = keyboard != null ? keyboard.mId.getInternalAction() : null;
         return internalAction != null && internalAction.getCode() == KeyCode.INLINE_EMOJI_SEARCH_DONE;

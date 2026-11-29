@@ -4,6 +4,7 @@ package helium314.keyboard.latin
 import android.os.Handler
 import android.os.Message
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.inputmethod.*
 import androidx.core.content.edit
 import helium314.keyboard.ShadowInputMethodManager2
@@ -15,8 +16,15 @@ import helium314.keyboard.ShadowInputMethodService.Companion.selectionEnd
 import helium314.keyboard.ShadowInputMethodService.Companion.selectionStart
 import helium314.keyboard.ShadowLocaleManagerCompat
 import helium314.keyboard.event.Event
+import helium314.keyboard.event.HapticEvent
+import helium314.keyboard.keyboard.Keyboard
+import helium314.keyboard.keyboard.KeyboardElement
+import helium314.keyboard.keyboard.KeyboardId
+import helium314.keyboard.keyboard.KeyboardLayoutSet
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.MainKeyboardView
+import helium314.keyboard.keyboard.emoji.EmojiKeyNavigation
+import helium314.keyboard.keyboard.emoji.FakeEmojiGrid
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.ShadowFacilitator2.Companion.lastAddedWord
 import helium314.keyboard.latin.SuggestedWords.SuggestedWordInfo
@@ -26,6 +34,8 @@ import helium314.keyboard.latin.common.StringUtils
 import helium314.keyboard.latin.inputlogic.InputLogic
 import helium314.keyboard.latin.inputlogic.SpaceState
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.settings.SettingsValues
+import helium314.keyboard.latin.utils.RecapitalizeMode
 import helium314.keyboard.latin.utils.ScriptUtils
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.getTimestampFormatter
@@ -37,7 +47,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
+import org.robolectric.util.reflector.Direct
+import org.robolectric.util.reflector.ForType
+import org.robolectric.util.reflector.Reflector.reflector
 import java.util.*
 import kotlin.math.min
 import kotlin.streams.asSequence
@@ -89,6 +104,471 @@ class InputLogicTest {
         assertEquals("c", composingText)
         latinIME.mHandler.onFinishInput()
         assertEquals("", composingText)
+    }
+
+    @Test fun hardwareKeyRequestsOneSuggestionStripUpdate() {
+        assertEquals(true, hardwareKeyPress(KeyEvent.KEYCODE_C))
+        assertEquals("c", composingText)
+        assertEquals(1, delayedMessages.count { it.what == LatinIME.UIHandler.MSG_UPDATE_SUGGESTION_STRIP })
+        handleMessages()
+    }
+
+    @Test fun hardwareKeyDoesNotReachSoftwareKeyboardLayoutState() {
+        hardwareKeyPress(KeyEvent.KEYCODE_C)
+        handleMessages()
+        assertEquals("c", composingText)
+        assertEquals(0, keyboardSwitcherEvents.size)
+    }
+
+    @Test fun hardwareKeyUpdatesShiftState() {
+        setText("hello")
+        shiftStateUpdates = 0
+        hardwareKeyPress(KeyEvent.KEYCODE_DEL)
+        assertEquals("hell", text)
+        assertEquals(1, shiftStateUpdates) // delete requires an immediate shift state update
+        handleMessages()
+    }
+
+    // e.g. ctrl+space: such shortcuts are left to the system, and must not crash the keyboard (as dead key with invalid code point)
+    @Test fun hardwareSpaceAndEnterWithoutCharacterAreNotHandled() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hello")
+        listOf(
+            KeyEvent.KEYCODE_SPACE to (KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON),
+            KeyEvent.KEYCODE_ENTER to (KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON),
+            KeyEvent.KEYCODE_SPACE to (KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON),
+        ).forEach { (keyCode, metaState) ->
+            assertEquals(false, latinIME.onKeyDown(keyCode, mockHardwareKeyWithoutCharacter(keyCode, metaState)))
+            handleMessages()
+            assertEquals("hello", text)
+        }
+    }
+
+    @Test fun hardwareSpaceAndEnterWithCharacterAreHandled() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        ShadowInputMethodService.currentImeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION // enter inserts a new line
+        setText("hello")
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE))
+        assertEquals("hello ", text)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_ENTER))
+        assertEquals("hello \n", text)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_ENTER, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON))
+        assertEquals("hello \n\n", text)
+    }
+
+    @Test fun ctrlSpaceWithTwoLanguagesSwitchesLanguageAndConsumesPressAndRelease() {
+        val (english, dutch) = enableEnglishAndDutch()
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(dutch, currentSubtype())
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+
+        // Ctrl may be released before Space
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(english, currentSubtype())
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+        assertEquals("", text)
+    }
+
+    @Test fun shiftCtrlSpaceGoesBackward() {
+        val (english, _) = enableEnglishAndDutch()
+        val german = SubtypeSettings.getResourceSubtypesForLocale("de".constructLocale()).first()
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), german) // de, en-US, nl
+        latinIME.switchToSubtype(english)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL or SHIFT))
+        assertEquals(german, currentSubtype())
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL or SHIFT))
+    }
+
+    @Test fun atTheEndOfTheListCtrlSpaceHandsOverToAnotherKeyboard() {
+        val (english, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals("com.other.keyboard/.Ime", ShadowInputMethodService.switchedToInputMethod)
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+        // the system destroys this keyboard when the switch happens, the walk resumes at the other end
+        latinIME.onDestroy()
+        assertEquals(english, currentSubtype())
+    }
+
+    @Test fun atTheStartOfTheListShiftCtrlSpaceHandsOverToAnotherKeyboard() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL or SHIFT))
+        assertEquals("com.other.keyboard/.Ime", ShadowInputMethodService.switchedToInputMethod)
+        latinIME.onDestroy()
+        assertEquals(dutch, currentSubtype())
+    }
+
+    @Test fun theHandOverSkipsAVoiceInputMethod() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(voiceInput("com.voice"), keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals("com.other.keyboard/.Ime", ShadowInputMethodService.switchedToInputMethod)
+    }
+
+    @Test fun withoutAnotherKeyboardCtrlSpaceWrapsAround() {
+        val (english, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(voiceInput("com.voice"))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(english, currentSubtype())
+        assertEquals(null, ShadowInputMethodService.switchedToInputMethod)
+    }
+
+    // The system may drop the switch request without telling the keyboard. Then this keyboard stays, and its
+    // language must not have changed.
+    @Test fun aHandOverThatDoesNotHappenIsForgottenOnTouchInput() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(dutch)
+        hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL)
+        hardwareKeyUp(KeyEvent.KEYCODE_SPACE)
+        latinIME.mKeyboardActionListener.onPressKey('a'.code, 0, 1, HapticEvent.KEY_PRESS)
+        latinIME.onDestroy()
+        assertEquals(dutch, currentSubtype())
+    }
+
+    @Test fun withALanguageThatIsNotEnabledCtrlSpaceStartsTheWalk() {
+        val (english, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(SubtypeSettings.getResourceSubtypesForLocale("de".constructLocale()).first())
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL or SHIFT))
+        assertEquals(dutch, currentSubtype())
+        latinIME.switchToSubtype(SubtypeSettings.getResourceSubtypesForLocale("de".constructLocale()).first())
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(english, currentSubtype())
+        assertEquals(null, ShadowInputMethodService.switchedToInputMethod)
+    }
+
+    // e.g. the release went to another window
+    @Test fun aLostReleaseOfCtrlSpaceDoesNotSwallowALaterSpaceRelease() {
+        enableEnglishAndDutch()
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(false, latinIME.onKeyDown(KeyEvent.KEYCODE_SPACE, mockHardwareKeyWithoutCharacter(KeyEvent.KEYCODE_SPACE, 0)))
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+    }
+
+    @Test fun aHandOverThatDoesNotHappenDoesNotChangeTheLanguage() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(keyboard("com.other.keyboard"))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+        assertEquals(dutch, currentSubtype())
+        // still here and typing: the hand-over did not happen, leaving later in another way keeps the language
+        hardwareKeyDown(KeyEvent.KEYCODE_A)
+        latinIME.onDestroy()
+        assertEquals(dutch, currentSubtype())
+    }
+
+    @Test fun withTheShortcutSwitchedOffCtrlSpaceIsLeftToTheSystem() {
+        val (english, _) = enableEnglishAndDutch()
+        latinIME.prefs().edit { putBoolean(Settings.PREF_HARDWARE_LANGUAGE_SWITCH, false) }
+        assertEquals(false, latinIME.onKeyDown(KeyEvent.KEYCODE_SPACE, mockHardwareKeyWithoutCharacter(KeyEvent.KEYCODE_SPACE, CTRL)))
+        handleMessages()
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(english, currentSubtype())
+    }
+
+    @Test fun holdingCtrlSpaceSwitchesOnlyOnce() {
+        val (_, dutch) = enableEnglishAndDutch()
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL, repeatCount = 1))
+        assertEquals(dutch, currentSubtype())
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals("", text)
+    }
+
+    @Test fun releasingCtrlWhileHoldingSpaceKeepsThePressConsumed() {
+        val (_, dutch) = enableEnglishAndDutch()
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, repeatCount = 1))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE))
+        assertEquals(dutch, currentSubtype())
+        assertEquals("", text)
+    }
+
+    // an input method without subtypes has one implicit subtype, Android counts it as a keyboard
+    @Test fun theHandOverTakesAKeyboardWithoutSubtypes() {
+        val (_, dutch) = enableEnglishAndDutch()
+        enableOtherInputMethods(voiceInput("com.voice"), inputMethod("com.other.keyboard", auxiliary = null))
+        latinIME.switchToSubtype(dutch)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals("com.other.keyboard/.Ime", ShadowInputMethodService.switchedToInputMethod)
+    }
+
+    @Test fun ctrlSpaceWithOneLanguageIsLeftToTheSystem() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        val before = currentSubtype()
+        assertEquals(1, SubtypeSettings.getEnabledSubtypes(true).size)
+        assertEquals(false, latinIME.onKeyDown(KeyEvent.KEYCODE_SPACE, mockHardwareKeyWithoutCharacter(KeyEvent.KEYCODE_SPACE, CTRL)))
+        handleMessages()
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(before, currentSubtype())
+        assertEquals(null, ShadowInputMethodService.switchedToInputMethod)
+    }
+
+    // ------- emoji view and hardware keys ---------
+
+    @Test fun withTheEmojiViewShowingArrowsAndEnterAreTakenOnPressAndRelease() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hello")
+        emojiGrid.shown = true
+        listOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_ENTER).forEach {
+            assertEquals(true, hardwareKeyDown(it), "press of ${KeyEvent.keyCodeToString(it)}")
+            assertEquals(true, hardwareKeyUp(it), "release of ${KeyEvent.keyCodeToString(it)}")
+        }
+        assertEquals(0, emojiGrid.selected)
+        assertEquals(listOf(0), emojiGrid.entered)
+        assertEquals("hello", text)
+        assertEquals(5, cursor)
+    }
+
+    @Test fun withTheEmojiViewHiddenArrowsAndEnterActOnTheTextAsBefore() {
+        val keys = listOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP)
+        fun typeKeys(): List<Any> {
+            setText("hello")
+            val handled = keys.map { hardwareKeyDown(it) to hardwareKeyUp(it) }
+            return listOf(handled, text, cursor)
+        }
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        ShadowInputMethodService.currentImeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION // enter inserts a new line
+        emojiKeyNavigation = null // as before this feature
+        val before = typeKeys()
+        emojiKeyNavigation = EmojiKeyNavigation(emojiGrid)
+        emojiGrid.shown = false
+        assertEquals(before, typeKeys())
+        assertEquals(-1, emojiGrid.selected)
+    }
+
+    @Test fun withoutHardwareKeyboardSupportTheEmojiViewTakesNothing() {
+        setText("hello")
+        emojiGrid.shown = true
+        listOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_ESCAPE).forEach {
+            assertEquals(false, hardwareKeyDown(it))
+            assertEquals(false, hardwareKeyUp(it))
+        }
+        assertEquals(-1, emojiGrid.selected)
+    }
+
+    @Test fun lettersTypeWhileTheEmojiViewIsShowing() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        emojiGrid.shown = true
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_A))
+        assertEquals("a", text)
+    }
+
+    // the Clicks Power Keyboard sends this chord for its emoji key
+    @Test fun theAltKChordTogglesTheEmojiViewOnceAndIsTaken() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hello")
+        pressEmojiChord()
+        assertEquals(listOf(KeyboardSwitcher.KeyboardSwitchState.EMOJI), toggles)
+        assertEquals(true, emojiGrid.shown)
+        assertEquals("hello", text)
+
+        // Alt may be released before K
+        assertEquals(false, hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT))
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_K))
+        assertEquals(2, toggles.size)
+        assertEquals(false, emojiGrid.shown)
+        assertEquals("hello", text)
+    }
+
+    @Test fun aHeldAltKChordTogglesTheEmojiViewOnce() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT, repeatCount = 1))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_K, ALT))
+        hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT)
+        assertEquals(1, toggles.size)
+        assertEquals("", text)
+    }
+
+    @Test fun theAltKChordIsTakenWithCapsLockOrNumLockOn() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        listOf(KeyEvent.META_CAPS_LOCK_ON, KeyEvent.META_NUM_LOCK_ON, KeyEvent.META_SCROLL_LOCK_ON).forEach { lock ->
+            assertEquals(false, hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT or lock))
+            assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT or lock), "press with $lock")
+            assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_K, lock), "release with $lock")
+            assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT, lock))
+        }
+        assertEquals(3, toggles.size)
+        assertEquals("", text)
+    }
+
+    // e.g. the release went to another window
+    @Test fun aLostReleaseOfTheChordDoesNotSwallowALaterRelease() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT))
+        hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT)
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K))
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_K))
+        assertEquals("k", text)
+    }
+
+    @Test fun altAloneStillTogglesTheEmojiView() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT)
+        hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT)
+        assertEquals(listOf(KeyboardSwitcher.KeyboardSwitchState.EMOJI), toggles)
+    }
+
+    @Test fun withEmojiForPhysicalKeyboardOffTheChordIsNotTaken() {
+        latinIME.prefs().edit {
+            putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true)
+            putBoolean(Settings.PREF_ENABLE_EMOJI_ALT_PHYSICAL_KEY, false)
+        }
+        hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT)
+        hardwareKeyDown(KeyEvent.KEYCODE_K, ALT)
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_K))
+        hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT)
+        assertEquals(emptyList(), toggles)
+    }
+
+    // ------- inline emoji search results and hardware keys ---------
+
+    @Test fun withInlineEmojiResultsDownSelectsLeftAndRightMoveAndEnterEntersAllTakenOnPressAndRelease() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hi :shrug")
+        stripEmoji.shown = true
+        assertTakenOnPressAndRelease(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_ENTER)
+        assertEquals(listOf(1), stripEmoji.entered)
+        assertEquals("hi :shrug", text)
+    }
+
+    @Test fun enterReplacesTheInlineEmojiSearchWithTheSelectedEmojiAsATapDoes() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hi :shrug")
+        startInlineEmojiSearch(listOf("🤷", "🙆", "🙅"))
+        assertTakenOnPressAndRelease(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_ENTER)
+        assertEquals("hi 🙆", text)
+    }
+
+    @Test fun aHeldEnterOpensTheVariantsAndEnterReplacesTheSearchWithOne() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        setText("hi :shrug")
+        startInlineEmojiSearch(listOf("🤷", "🙆", "🙅"), variants = mapOf(1 to listOf("🙆🏻", "🙆🏼", "🙆🏽", "🙆🏾", "🙆🏿")))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_DPAD_RIGHT))
+        // held: the key repeats until the variants open
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_ENTER))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_ENTER, repeatCount = 1))
+        stripEmoji.passLongPressTimeout()
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_ENTER, repeatCount = 2))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_ENTER))
+        assertEquals(true, stripEmoji.variantsShowing)
+        assertEquals("hi :shrug", text)
+
+        assertTakenOnPressAndRelease(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_ENTER)
+        assertEquals("hi 🙆🏽", text)
+    }
+
+    @Test fun withInlineEmojiResultsButNoSelectionArrowsAndEnterActOnTheTextAsBefore() {
+        val keys = listOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_ESCAPE)
+        fun typeKeys(): List<Any> {
+            setText("hi :shrug")
+            val handled = keys.map { hardwareKeyDown(it) to hardwareKeyUp(it) }
+            return listOf(handled, text, cursor)
+        }
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        ShadowInputMethodService.currentImeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION // enter inserts a new line
+        stripKeyNavigation = null // as before this feature
+        val before = typeKeys()
+        stripKeyNavigation = EmojiKeyNavigation(stripEmoji, EmojiKeyNavigation.Surface.SUGGESTION_STRIP)
+        stripEmoji.shown = true
+        assertEquals(before, typeKeys())
+        assertEquals(-1, stripEmoji.selected)
+        assertEquals(emptyList(), stripEmoji.entered)
+    }
+
+    @Test fun withoutHardwareKeyboardSupportTheInlineEmojiResultsTakeNothing() {
+        setText("hi :shrug")
+        stripEmoji.shown = true
+        listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_ESCAPE).forEach {
+            assertEquals(false, hardwareKeyDown(it), "press of ${KeyEvent.keyCodeToString(it)}")
+            assertEquals(false, hardwareKeyUp(it), "release of ${KeyEvent.keyCodeToString(it)}")
+        }
+        assertEquals(-1, stripEmoji.selected)
+        assertEquals(emptyList(), stripEmoji.entered)
+    }
+
+    /**
+     * Four subjects add checks to the same hardware key handling: the language switch, the emoji view, the inline
+     * emoji search results and the suggestion updates. The order of the checks decides which one gets a key, and a
+     * merge does not report it.
+     */
+    @Test fun hardwareKeyHandlingOrder() {
+        val (english, dutch) = enableEnglishAndDutch()
+        emojiGrid.shown = true
+
+        // with the emoji view open, Ctrl+Space still switches the language, and arrows still move the selection
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(dutch, currentSubtype())
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(1, emojiGrid.selected)
+        // and a plain letter types and asks for one suggestion bar update
+        assertEquals(true, latinIME.onKeyDown(KeyEvent.KEYCODE_A, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0, 0)))
+        assertEquals(1, delayedMessages.count { it.what == LatinIME.UIHandler.MSG_UPDATE_SUGGESTION_STRIP })
+        handleMessages()
+        assertEquals("a", text)
+
+        // the emoji opening chord closes the view, once
+        pressEmojiChord()
+        assertEquals(listOf(KeyboardSwitcher.KeyboardSwitchState.EMOJI), toggles)
+        assertEquals(false, emojiGrid.shown)
+        assertEquals("a", text)
+
+        // with the view closed too
+        assertEquals(true, latinIME.onKeyDown(KeyEvent.KEYCODE_B, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_B, 0, 0)))
+        assertEquals(1, delayedMessages.count { it.what == LatinIME.UIHandler.MSG_UPDATE_SUGGESTION_STRIP })
+        handleMessages()
+        assertEquals("ab", text)
+
+        // with inline emoji search results showing, Ctrl+Space still switches the language
+        stripEmoji.shown = true
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_SPACE, CTRL))
+        assertEquals(english, currentSubtype())
+        // the emoji view comes first, while it is open it takes the arrows
+        emojiGrid.shown = true
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(-1, stripEmoji.selected)
+        emojiGrid.shown = false
+        // then Down selects the first result
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(0, stripEmoji.selected)
+        // and a plain letter drops the selection, types and asks for one suggestion bar update
+        assertEquals(true, latinIME.onKeyDown(KeyEvent.KEYCODE_C, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C, 0, 0)))
+        assertEquals(1, delayedMessages.count { it.what == LatinIME.UIHandler.MSG_UPDATE_SUGGESTION_STRIP })
+        handleMessages()
+        assertEquals(-1, stripEmoji.selected)
+        assertEquals("abc", text)
+        stripEmoji.shown = false
+
+        // the emoji hotkeys come before the "Hardware keyboard support" check, as on v4.2
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, false) }
+        pressEmojiChord()
+        assertEquals(2, toggles.size)
+        assertEquals("abc", text)
     }
 
     @Test fun delete() {
@@ -728,9 +1208,21 @@ class InputLogicTest {
         currentScript = ScriptUtils.SCRIPT_LATIN
         ShadowInputMethodService.reset()
         lastAddedWord = ""
+        keyboardSwitcherEvents.clear()
+        shiftStateUpdates = 0
+        toggles.clear()
+        emojiGrid = FakeEmojiGrid()
+        emojiGrid.shown = false
+        emojiKeyNavigation = EmojiKeyNavigation(emojiGrid)
+        stripEmoji = FakeEmojiGrid.strip(3)
+        stripEmoji.shown = false
+        stripKeyNavigation = EmojiKeyNavigation(stripEmoji, EmojiKeyNavigation.Surface.SUGGESTION_STRIP)
+        shownKeyboard = null
 
         // reset settings
         latinIME.prefs().edit { clear() }
+        SubtypeSettings.reloadEnabledSubtypes(latinIME)
+        enableOtherInputMethods()
 
         setText("") // (re)sets selection and composing word
     }
@@ -764,6 +1256,112 @@ class InputLogicTest {
         if (composer.isComposingWord) // if we're not composing any more cursor is always at the end
             assertEquals(oldIsAtEnd, !composer.isCursorFrontOrMiddleOfComposingWord)
         checkConnectionConsistency()
+    }
+
+    /**
+     * The text before the cursor is an inline emoji search: the keyboard shows the search's action key, and the
+     * suggestion strip shows the [results]. Entering one of them picks it as a tap on the strip does.
+     */
+    private fun startInlineEmojiSearch(results: List<String>, variants: Map<Int, List<String>> = emptyMap()) {
+        val emojiDictionary = InputLogic::class.java.getDeclaredField("mEmojiDictionaryFacilitator").apply { isAccessible = true }
+        emojiDictionary.set(inputLogic, Mockito.mock(SingleDictionaryFacilitator::class.java))
+        val id = Mockito.mock(KeyboardId::class.java)
+        Mockito.`when`(id.internalAction).thenReturn(KeyboardLayoutSet.InternalAction(KeyCode.INLINE_EMOJI_SEARCH_DONE, ""))
+        Mockito.`when`(id.element).thenReturn(KeyboardElement.ALPHABET)
+        val keyboard = Mockito.mock(Keyboard::class.java)
+        Keyboard::class.java.getField("mId").apply { isAccessible = true }.set(keyboard, id)
+        shownKeyboard = keyboard
+        fun pick(emoji: String) = latinIME.pickSuggestionManually(SuggestedWordInfo(emoji, "", SuggestedWordInfo.MAX_SCORE,
+            SuggestedWordInfo.KIND_CORRECTION, null, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
+        stripEmoji = FakeEmojiGrid.strip(results.size, withVariants = variants.keys)
+        stripEmoji.onEnter = { pick(results[it]) }
+        stripEmoji.onEnterVariant = { pick(variants.getValue(stripEmoji.selected)[it]) }
+        stripKeyNavigation = EmojiKeyNavigation(stripEmoji, EmojiKeyNavigation.Surface.SUGGESTION_STRIP)
+    }
+
+    /** Left Alt + K as the Clicks Power Keyboard sends it: both down with Alt's meta state, released with none. */
+    private fun pressEmojiChord() {
+        assertEquals(false, hardwareKeyDown(KeyEvent.KEYCODE_ALT_LEFT, ALT))
+        assertEquals(true, hardwareKeyDown(KeyEvent.KEYCODE_K, ALT))
+        assertEquals(true, hardwareKeyUp(KeyEvent.KEYCODE_K))
+        assertEquals(false, hardwareKeyUp(KeyEvent.KEYCODE_ALT_LEFT))
+    }
+
+    private fun hardwareKeyDown(keyCode: Int, metaState: Int = 0, repeatCount: Int = 0): Boolean {
+        val handled = latinIME.onKeyDown(keyCode, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, repeatCount, metaState))
+        handleMessages()
+        return handled
+    }
+
+    private fun hardwareKeyUp(keyCode: Int, metaState: Int = 0): Boolean {
+        val handled = latinIME.onKeyUp(keyCode, KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, metaState))
+        handleMessages()
+        return handled
+    }
+
+    /** Presses and releases each key, and checks that the input method takes both. */
+    private fun assertTakenOnPressAndRelease(vararg keyCodes: Int) = keyCodes.forEach {
+        assertEquals(true, hardwareKeyDown(it), "press of ${KeyEvent.keyCodeToString(it)}")
+        assertEquals(true, hardwareKeyUp(it), "release of ${KeyEvent.keyCodeToString(it)}")
+    }
+
+    /** Hardware keyboard support on, English (US) and Dutch enabled, in this order, and English selected. */
+    private fun enableEnglishAndDutch(): Pair<InputMethodSubtype, InputMethodSubtype> {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        val english = SubtypeSettings.getResourceSubtypesForLocale("en-US".constructLocale()).first()
+        val dutch = SubtypeSettings.getResourceSubtypesForLocale("nl".constructLocale()).first()
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), english)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), dutch)
+        latinIME.switchToSubtype(english)
+        assertEquals(listOf(english, dutch), SubtypeSettings.getEnabledSubtypes(true))
+        return english to dutch
+    }
+
+    private fun enableOtherInputMethods(vararg inputMethods: InputMethodInfo) {
+        val imm = RichInputMethodManager.getInstance().inputMethodManager
+        Shadow.extract<ShadowInputMethodManager2>(imm).setEnabledInputMethodInfoList(listOf(*inputMethods))
+    }
+
+    private fun keyboard(packageName: String) = inputMethod(packageName, auxiliary = false)
+
+    /** Voice input methods have only auxiliary subtypes. */
+    private fun voiceInput(packageName: String) = inputMethod(packageName, auxiliary = true)
+
+    // InputMethodInfo can't be built with subtypes through the public API
+    /** With [auxiliary] null the input method has no subtypes. */
+    private fun inputMethod(packageName: String, auxiliary: Boolean?): InputMethodInfo {
+        val info = Mockito.mock(InputMethodInfo::class.java)
+        Mockito.`when`(info.packageName).thenReturn(packageName)
+        Mockito.`when`(info.id).thenReturn("$packageName/.Ime")
+        if (auxiliary == null) {
+            Mockito.`when`(info.subtypeCount).thenReturn(0)
+            return info
+        }
+        val subtype = InputMethodSubtype.InputMethodSubtypeBuilder().setSubtypeLocale("en").setIsAuxiliary(auxiliary).build()
+        Mockito.`when`(info.subtypeCount).thenReturn(1)
+        Mockito.`when`(info.getSubtypeAt(0)).thenReturn(subtype)
+        return info
+    }
+
+    private fun currentSubtype() = RichInputMethodManager.getInstance().currentSubtype.rawSubtype
+
+    // Robolectric's key character map returns a character for space and enter even with ctrl or alt pressed,
+    // so a real KeyEvent can't show what a device returns
+    private fun mockHardwareKeyWithoutCharacter(keyCode: Int, metaState: Int): KeyEvent {
+        val event = Mockito.mock(KeyEvent::class.java)
+        Mockito.`when`(event.action).thenReturn(KeyEvent.ACTION_DOWN)
+        Mockito.`when`(event.keyCode).thenReturn(keyCode)
+        Mockito.`when`(event.metaState).thenReturn(metaState)
+        Mockito.`when`(event.isCtrlPressed).thenReturn(metaState and KeyEvent.META_CTRL_ON != 0)
+        Mockito.`when`(event.isAltPressed).thenReturn(metaState and KeyEvent.META_ALT_ON != 0)
+        Mockito.`when`(event.unicodeChar).thenReturn(0)
+        return event
+    }
+
+    /** Presses a key on a hardware keyboard with hardware keyboard support on; does not handle the posted messages. */
+    private fun hardwareKeyPress(keyCode: Int): Boolean {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, true) }
+        return latinIME.onKeyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
     }
 
     private fun functionalKeyPress(keyCode: Int) {
@@ -847,6 +1445,7 @@ class InputLogicTest {
         // restarting is false, so this is seen as a new text field
         val ei = EditorInfo()
         ei.inputType = currentInputType
+        ei.imeOptions = ShadowInputMethodService.currentImeOptions
         latinIME.mHandler.onStartInput(ei, false)
         latinIME.mHandler.onStartInputView(ei, false)
         handleMessages() // this is important so the composing span is set correctly
@@ -928,8 +1527,19 @@ class InputLogicTest {
 }
 
 private var currentScript = ScriptUtils.SCRIPT_LATIN
+private const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+private const val SHIFT = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+private const val ALT = KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
 private val messages = mutableListOf<Message>() // for latinIME / ShadowInputMethodService
 private val delayedMessages = mutableListOf<Message>() // for latinIME / ShadowInputMethodService
+private val keyboardSwitcherEvents = mutableListOf<Event>() // events that reached the software keyboard's layout state
+private var shiftStateUpdates = 0 // immediate shift state updates of the software keyboard
+private val toggles = mutableListOf<KeyboardSwitcher.KeyboardSwitchState>() // KeyboardSwitcher.onToggleKeyboard
+private var emojiGrid = FakeEmojiGrid() // the emoji view, toggling emoji shows or hides it
+private var emojiKeyNavigation: EmojiKeyNavigation? = null
+private var stripEmoji = FakeEmojiGrid.strip(3) // inline emoji search results in the suggestion strip, shown or not
+private var stripKeyNavigation: EmojiKeyNavigation? = null
+private var shownKeyboard: Keyboard? = null // KeyboardSwitcher.getKeyboard, null as without a keyboard view
 
 // Shadows are handled by Robolectric. @Implementation overrides built-in functionality.
 // This is used for avoiding crashes (LocaleManagerCompat, InputMethodManager, KeyboardSwitcher)
@@ -951,6 +1561,8 @@ class ShadowHandler {
 
 @Implements(KeyboardSwitcher::class)
 class ShadowKeyboardSwitcher {
+    @RealObject
+    private lateinit var realKeyboardSwitcher: KeyboardSwitcher
     @Implementation
     // basically only needed for null check
     fun getMainKeyboardView(): MainKeyboardView = Mockito.mock(MainKeyboardView::class.java)
@@ -962,6 +1574,41 @@ class ShadowKeyboardSwitcher {
     fun setOneHandedModeEnabled(enabled: Boolean, force: Boolean) = Unit
     @Implementation
     fun getCurrentKeyboardScript() = currentScript
+    @Implementation
+    fun getEmojiKeyNavigation() = emojiKeyNavigation
+    @Implementation
+    fun getSuggestionStripKeyNavigation() = stripKeyNavigation
+    @Implementation
+    fun getKeyboard() = shownKeyboard
+    @Implementation
+    // only affects view, and the shown keyboard of a test stays as it is
+    fun loadKeyboard(editorInfo: EditorInfo, settingsValues: SettingsValues, currentAutoCapsState: Int,
+                     currentRecapitalizeState: RecapitalizeMode?, internalAction: KeyboardLayoutSet.InternalAction?) = Unit
+    @Implementation
+    fun onToggleKeyboard(toggleState: KeyboardSwitcher.KeyboardSwitchState) {
+        toggles.add(toggleState)
+        if (toggleState == KeyboardSwitcher.KeyboardSwitchState.EMOJI) emojiGrid.shown = !emojiGrid.shown
+    }
+    @Implementation
+    fun onEvent(event: Event, currentAutoCapsState: Int, currentRecapitalizeState: RecapitalizeMode?) {
+        keyboardSwitcherEvents.add(event)
+        reflector(KeyboardSwitcherReflector::class.java, realKeyboardSwitcher)
+            .onEvent(event, currentAutoCapsState, currentRecapitalizeState)
+    }
+    @Implementation
+    fun updateShiftState(autoCapsFlags: Int, recapitalizeMode: RecapitalizeMode?) {
+        shiftStateUpdates++
+        reflector(KeyboardSwitcherReflector::class.java, realKeyboardSwitcher)
+            .updateShiftState(autoCapsFlags, recapitalizeMode)
+    }
+}
+
+@ForType(KeyboardSwitcher::class)
+interface KeyboardSwitcherReflector {
+    @Direct
+    fun onEvent(event: Event, currentAutoCapsState: Int, currentRecapitalizeState: RecapitalizeMode?)
+    @Direct
+    fun updateShiftState(autoCapsFlags: Int, recapitalizeMode: RecapitalizeMode?)
 }
 
 @Implements(DictionaryFacilitatorImpl::class)

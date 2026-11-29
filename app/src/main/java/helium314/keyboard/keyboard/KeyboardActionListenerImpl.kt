@@ -32,7 +32,11 @@ import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.prefs
 import kotlin.math.abs
 
-class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inputLogic: InputLogic) : KeyboardActionListener {
+class KeyboardActionListenerImpl(
+    private val latinIME: LatinIME,
+    private val inputLogic: InputLogic,
+    private val languageSwitchShortcut: LanguageSwitchShortcut,
+) : KeyboardActionListener {
 
     private val connection = inputLogic.mConnection
     private val emojiAltPhysicalKeyDetector by lazy { EmojiAltPhysicalKeyDetector(latinIME.resources) }
@@ -50,6 +54,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     private var subtypeSwitchCount = 0
 
     override fun onPressKey(primaryCode: Int, repeatCount: Int, pointerCount: Int, hapticEvent: HapticEvent) {
+        languageSwitchShortcut.onOtherInput()
         metaOnPressKey(primaryCode)
         keyboardSwitcher.onPressKey(primaryCode, pointerCount, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
         // we need to use LatinIME for handling of key-down audio and haptics
@@ -67,18 +72,36 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     }
 
     override fun onKeyUp(keyCode: Int, keyEvent: KeyEvent): Boolean {
-        emojiAltPhysicalKeyDetector.onKeyUp(keyEvent)
+        if (emojiAltPhysicalKeyDetector.onKeyUp(keyEvent))
+            return true
         if (!settings.current.mEnableHardwareKeyboard)
             return false
+        if (languageSwitchShortcut.onKeyUp(keyEvent))
+            return true
+        if (keyboardSwitcher.emojiKeyNavigation?.onKeyUp(keyEvent) == true)
+            return true
+        if (keyboardSwitcher.suggestionStripKeyNavigation?.onKeyUp(keyEvent) == true)
+            return true
 
         val keyIdentifier = keyEvent.deviceId.toLong() shl 32 + keyEvent.keyCode
         return inputLogic.mCurrentlyPressedHardwareKeys.remove(keyIdentifier)
     }
 
+    // The order of the checks decides which one gets a key, see InputLogicTest.hardwareKeyHandlingOrder.
     override fun onKeyDown(keyCode: Int, keyEvent: KeyEvent): Boolean {
-        emojiAltPhysicalKeyDetector.onKeyDown(keyEvent)
+        // first: the emoji hotkeys must see every key, and a chord is taken before it reaches anything else
+        if (emojiAltPhysicalKeyDetector.onKeyDown(keyEvent))
+            return true
         if (!settings.current.mEnableHardwareKeyboard)
             return false
+        if (languageSwitchShortcut.onKeyDown(keyEvent))
+            return true
+        // the emoji view takes only a few keys, letters still reach the text field below
+        if (keyboardSwitcher.emojiKeyNavigation?.onKeyDown(keyEvent) == true)
+            return true
+        // so do the inline emoji search results, and only once one is selected
+        if (keyboardSwitcher.suggestionStripKeyNavigation?.onKeyDown(keyEvent) == true)
+            return true
 
         val event: Event
         if (settings.current.mLocale.language == "ko") { // todo: this does not appear to be the right place
@@ -91,12 +114,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         }
 
         if (event.isHandled) {
-            inputLogic.onCodeInput(
-                settings.current, event,
-                keyboardSwitcher.getKeyboardCapsMode(), // TODO: this is not necessarily correct for a hardware keyboard right now
-                keyboardSwitcher.getCurrentKeyboardScript(),
-                latinIME.mHandler
-            )
+            latinIME.onHardwareEvent(event)
             return true
         }
         return false
