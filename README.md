@@ -5,6 +5,8 @@ For the features and documentation of the original keyboard, see HeliBoard's [fe
 
 [<img src="docs/get-apk.svg" alt="Get APK from GitHub" height="60">](https://github.com/8bit-industries/keyboard/releases/latest)
 
+<br>
+
 ## 🧭 Contents
 
 - [Fixes](#️-fixes)
@@ -20,6 +22,8 @@ For the features and documentation of the original keyboard, see HeliBoard's [fe
   - [Shift-ed letters stay in the word](#-shift-ed-letters-stay-in-the-word)
 - [License](#️-license)
 - [Credits](#-credits)
+
+<br>
 
 ## 🛠️ Fixes
 
@@ -85,6 +89,8 @@ With "Inline emoji search" on, typing `:` and a name, such as `:shrug`, fills th
 
 A letter typed with Shift or Caps Lock on a physical keyboard was not added to the word being typed, so an emoji entered next landed in front of it. The letter now joins the word, as a tapped capital does. This bug is also in HeliBoard itself.
 
+<br>
+
 ---
 
 ## ⚖️ License
@@ -97,6 +103,8 @@ See the repository's [LICENSE](LICENSE) file.
 
 Since the app is based on the Apache 2.0 licensed AOSP Keyboard, an [Apache 2.0](LICENSE-Apache-2.0) license file is provided.
 The icon is licensed under [Creative Commons BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). A [license file](LICENSE-CC-BY-SA-4.0) is also included.
+
+<br>
 
 ## 🙏 Credits
 
