@@ -284,8 +284,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             loadEmojiDefaultVersionsAndPopupSpecs(context)
             val popupSpec = getEmojiPopupSpec(emoji) ?: return -1
             // the emoji as a key of the emoji view, its popup keys are the variants
-            val emojiBounds = Rect(0, 0, view.width, view.height)
-            offsetDescendantRectToMyCoords(view, emojiBounds)
+            val emojiBounds = boundsInStrip(view)
             val params = KeyboardBuilder(context, KeyboardParams()).load(parentKeyboard.mId).mParams
             val (keyWidth, keyHeight) = getEmojiKeyDimensions(params, context)
             val keyParams = Key.KeyParams(emoji, emoji.getCode(), null, popupSpec, Key.LABEL_FLAGS_FONT_NORMAL, params)
@@ -311,6 +310,16 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             val variant = variantKeys.indexOf(closest).coerceAtLeast(0)
             variantsView.pressKey(variantKeys[variant], VARIANTS_POINTER_ID)
             return variant
+        }
+
+        // Through the positions in the window: offsetDescendantRectToMyCoords gives an x far off the screen for the
+        // word views here, which put the variants far to the left of the pop-over, so it showed empty.
+        private fun boundsInStrip(view: View): Rect {
+            val viewInWindow = IntArray(2).also { view.getLocationInWindow(it) }
+            val stripInWindow = IntArray(2).also { getLocationInWindow(it) }
+            val left = viewInWindow[0] - stripInWindow[0]
+            val top = viewInWindow[1] - stripInWindow[1]
+            return Rect(left, top, left + view.width, top + view.height)
         }
 
         // as a tap on the suggestion of the emoji does
