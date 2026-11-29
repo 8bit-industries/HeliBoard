@@ -16,7 +16,7 @@ run-name: "8bit keyboard ${{ github.head_ref || github.ref_name }}${{ github.eve
 #
 # `detect-changes` first, then the checks, then `security-gate`, then the
 # release. The first and the last job are named for the Feature, so the one
-# required check reads `keyboard / 🚧 security-gate`. The job.*.yaml
+# required check reads `⌨️ keyboard / 🚧 security-gate`. The job.*.yaml
 # templates and the actions they call, other than the Android ones, are
 # copies of the 8bit-industries building blocks: a public repository cannot
 # call a private one's workflows.
@@ -58,7 +58,7 @@ jobs:
   # a change to only those runs nothing. A manual run always counts as
   # changed, so "Run workflow" on beta still releases.
   detect-changes:
-    name: keyboard
+    name: ⌨️ keyboard
     uses: ./.github/workflows/job.detect-changes.yaml
     with:
       paths: |
@@ -158,7 +158,7 @@ jobs:
   # Passes only when everything above ran as the change required. The one
   # required check. The release is not in its needs: it rightly skips.
   security-gate:
-    name: keyboard
+    name: ⌨️ keyboard
     needs: [detect-changes, scan, lint, version, test, build]
     if: always()
     uses: ./.github/workflows/job.security-gate.yaml
