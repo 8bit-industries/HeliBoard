@@ -4,26 +4,115 @@ name: job.scan
 
 on:
   workflow_call:
+    inputs:
+      image-artifact:
+        description: >-
+          Name of an artifact of this run holding image.tar, the output of
+          `docker save` for the image to scan. Empty skips `scan / images`.
+        type: string
+        default: ""
+      # What each scan covers, one path per line, relative to the checkout.
+      # One input per subject, so narrowing one scan leaves the others whole.
+      # `scan / secrets` scans git history and `scan / images` an artifact,
+      # so neither takes paths.
+      workflows-paths:
+        description: Directories or files for `scan / workflows`. Defaults to the whole checkout.
+        type: string
+        default: .
+      dependencies-paths:
+        description: Directories searched for lockfiles by `scan / dependencies`. Defaults to the whole checkout.
+        type: string
+        default: .
+      code-paths:
+        description: Directories or files for `scan / code`. Defaults to the whole checkout.
+        type: string
+        default: .
+      code-languages:
+        description: >-
+          Rule packs for `scan / code`, e.g. "terraform bash". Empty (the
+          default) detects them from the tracked files under code-paths.
+        type: string
+        default: ""
+      iac-paths:
+        description: Directories or files for `scan / iac`. Defaults to the whole checkout.
+        type: string
+        default: .
 
 permissions:
   contents: read
 
 jobs:
-  gitleaks:
-    name: gitleaks
+  secrets:
+    name: secrets
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # scans history, not just the diff
+          persist-credentials: false
+      - uses: ./.github/actions/scan-secrets
 
-      - name: gitleaks
-        env:
-          GITLEAKS_VERSION: 8.30.1
-        run: |
-          curl -sSfL \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
-            | tar -xz -C /usr/local/bin gitleaks
-          gitleaks git --redact --verbose --exit-code 1
+  workflows:
+    name: workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/scan-workflows
+        with:
+          paths: ${{ inputs.workflows-paths }}
 
-      # TODO: Add a security scanner for code and Docker images.
+  dependencies:
+    name: dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/scan-dependencies
+        with:
+          paths: ${{ inputs.dependencies-paths }}
+
+  code:
+    name: code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/scan-code
+        with:
+          paths: ${{ inputs.code-paths }}
+          languages: ${{ inputs.code-languages }}
+
+  iac:
+    name: iac
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/scan-iac
+        with:
+          paths: ${{ inputs.iac-paths }}
+
+  # Skipped without an image, which a required check counts as passed. The
+  # image is an artifact, so the source is not checked out; only
+  # .github/configs, for the repository's own grype.yaml, and .github/actions
+  # and .github/scripts, where scan-images and the scripts it runs live.
+  images:
+    name: images
+    if: inputs.image-artifact != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/configs
+            .github/actions
+            .github/scripts
+      - uses: ./.github/actions/scan-images
+        with:
+          image-artifact: ${{ inputs.image-artifact }}

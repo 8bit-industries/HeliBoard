@@ -1,0 +1,23 @@
+# Copy of the 8bit-industries default configuration grype.yaml.
+# Do not edit it here: change the source and copy it again, or
+# replace this file with the repository's own.
+# grype configuration: `scan / images` (.github/actions/scan-images).
+#
+# The org default, used by any repository without its own
+# .github/configs/grype.yaml. A repository's own file replaces this one;
+# keep the two settings below in it, or grype reports and fails on nothing.
+
+# Fail on HIGH and above ...
+fail-on-severity: high
+
+# ... that have a fix. An unfixed CVE in a base image cannot be acted on by
+# the repository that uses the image.
+only-fixed: true
+
+# A match is ignored narrowly, with the reason above it:
+#
+# ignore:
+#   # not reachable: the image never runs the affected binary
+#   - vulnerability: CVE-2026-12345
+#     package:
+#       name: libfoo
