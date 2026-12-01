@@ -1,0 +1,73 @@
+# Copy of the 8bit-industries shared action release-nuget.
+# Do not edit it here: change the source and copy it again.
+name: Release NuGet
+description: >-
+  Pack one .NET solution or project (every packable project in it) and push
+  the packages to the NuGet feed of the repository owner on GitHub Packages,
+  skipping a version the feed has already. The packages are also uploaded as
+  the workflow artifact `nuget-packages`. A tag `v1.2.3` packs version 1.2.3;
+  anything else the project's VersionPrefix with `-ci.<run number>`. Needs a
+  checkout, and a token allowed `packages: write`. Fails when the project is
+  not a .slnx, .sln or .csproj of the checkout, and when pack or push does.
+
+inputs:
+  project:
+    description: >-
+      Path to the .slnx, .sln or .csproj to pack, relative to the checkout. A
+      solution packs every project not marked IsPackable=false.
+    required: true
+  dotnet-version:
+    description: .NET SDK version to install.
+    required: false
+    default: 10.0.x
+  token:
+    description: >-
+      Token that pushes the packages; it must be allowed `packages: write`.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    # First, so the heading is the first thing in the log. It checks the
+    # project and works out the version before the SDK is fetched. Of the
+    # token it is told only whose it is, never the token.
+    - name: Prepare
+      id: prepare
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        # Through the environment rather than interpolated into the scripts,
+        # so an input cannot inject shell.
+        PROJECT: ${{ inputs.project }}
+        DOTNET_VERSION: ${{ inputs.dotnet-version }}
+        FEED_URL: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
+        TOKEN_GIVEN: ${{ inputs.token == '' && 'none' || inputs.token == github.token && 'default' || 'given' }}
+      run: '"$GITHUB_ACTION_PATH/prepare.sh"'
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: ${{ inputs.dotnet-version }}
+
+    - name: Pack
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        PROJECT: ${{ inputs.project }}
+        VERSION_ARGUMENT: ${{ steps.prepare.outputs.version-argument }}
+      run: '"$GITHUB_ACTION_PATH/pack.sh"'
+
+    - name: Upload packages
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: nuget-packages
+        path: artifacts/*.nupkg
+
+    - name: Push
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        FEED_URL: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
+        NUGET_API_KEY: ${{ inputs.token }}
+      run: '"$GITHUB_ACTION_PATH/push.sh"'

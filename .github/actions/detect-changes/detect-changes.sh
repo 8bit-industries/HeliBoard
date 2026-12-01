@@ -74,17 +74,18 @@ if [ "$event" = workflow_dispatch ]; then against="nothing: a manual run counts 
 if [ -z "$base" ]; then against="nothing: ${nothing}"; fi
 
 # ── heading ─────────────────────────────────────────────────────────────────
-# The 8bit industries box, the parameters and info under it, and a blank
-# line.
-box "8bit industries" "CHANGE DETECTOR" "git diff ${parent} ${head} · $(plural "${#globs[@]}" path)"
+# The 8bit industries box and the parameters and info under it; the blank
+# line after them is the one before the line that opens the diff.
+box "8bit industries" "🕵️ CHANGE DETECTOR" "git diff ${parent} ${head} · $(plural "${#globs[@]}" path)"
 inputs paths "$(printf '%s\n' "${globs[@]}")"
 info event "$event" branch "$branch" commit "$compared" against "$against"
-echo # a blank line closes the heading
 
 # ── diff ────────────────────────────────────────────────────────────────────
 # The files under the paths that differ from the base, with the total beside
-# them. A manual run, or no base to compare with, counts as changed.
+# them, between the lines that frame what a scan or lint's tool prints. A
+# manual run, or no base to compare with, counts as changed.
 files=()
+tool_start "git diff"
 if [ "$event" = workflow_dispatch ]; then
   echo "Calculating differences ... skipped: a manual run counts as changed"
   changed=true what="manual run, counted as changed"
@@ -99,19 +100,19 @@ else
   listed=$(git diff --name-only "$base" HEAD -- "${specs[@]}")
   if [ -n "$listed" ]; then mapfile -t files <<< "$listed"; fi
   echo "  $(plural "$total" file) changed, ${#files[@]} under the paths"
-  echo
   if [ "${#files[@]}" -gt 0 ]; then
     changed=true what="$(plural "${#files[@]}" file)"
   else
     changed=false what="none of the paths changed"
   fi
 fi
+tool_end
 echo "detected=${changed}" >> "$github_output"
 
 # ── result box ──────────────────────────────────────────────────────────────
 # Changed or not and why, then the changed files, one per line.
 if [ "$changed" = true ]; then mark="●" state="changed"; else mark="○" state="unchanged"; fi
-box "8bit industries" "CHANGE DETECTOR" "${mark} ${state} · ${what}"
+box "8bit industries" "🕵️ CHANGE DETECTOR" "${mark} ${state} · ${what}"
 if [ "${#files[@]}" -gt 0 ]; then
   echo
   printf '  %s\n' "${files[@]}"
@@ -120,7 +121,7 @@ fi
 # ── job summary ─────────────────────────────────────────────────────────────
 # The verdict and the changed files.
 {
-  echo "### ${mark} CHANGE DETECTOR — ${state}, ${what}"
+  echo "### ${mark} 🕵️ CHANGE DETECTOR — ${state}, ${what}"
   echo
   if [ "${#files[@]}" -gt 0 ]; then
     echo '```'

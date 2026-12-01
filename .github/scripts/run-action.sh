@@ -1,0 +1,283 @@
+#!/usr/bin/env bash
+# Copy of the 8bit-industries shared script run-action.sh; change the source and copy it again.
+# Runs one composite action of this repository on a machine, without GitHub:
+# the steps of its action.yml, in order, each with the environment its
+# `env:` gives it, so a machine checks with the scripts, the pins and the
+# configuration the Pipelines use.
+#
+#   .github/scripts/run-action.sh <action> [--env NAME=VALUE]... [--paths-from-args] [<file>...]
+#   .github/scripts/run-action.sh --check <action>
+#
+#   --env NAME=VALUE     hands every step NAME, as a variable a step script
+#                        reads beside its inputs: STAGED=true for
+#                        scan-secrets, FIX=true for lint-markdown. It also
+#                        stands in for a step's own `env:` NAME, whose
+#                        expression is then not worked out: TOKEN_GIVEN=none
+#                        for scan-workflows
+#   --paths-from-args    sets input `paths` to the files given, one per line
+#   --check              runs nothing: says whether the action is one this
+#                        script can run, and fails naming what it cannot
+#
+# Run it from the root of the repository to check; the pre-commit hooks in
+# .pre-commit-hooks.yaml do. Every input starts at its `default:`. A step's
+# `env:` may hold a literal, `${{ inputs.<name> }}`,
+# `${{ steps.<id>.outputs.<name> }}` or `${{ steps.<id>.outcome }}`;
+# `${{ job.* }}`, `${{ github.* }}` and `${{ runner.* }}` are empty here. A
+# step runs its own `run:`, which calls a script beside action.yml or a
+# shared one in .github/scripts, with a GITHUB_OUTPUT of its own that later
+# steps read. A `uses: actions/setup-node` step is skipped: the machine's own
+# Node stands in. After a step fails, the steps after it are skipped but the
+# Report step, which runs `if: always()` as on a runner, and the run ends
+# with the failed step's exit code. Anything else is refused before the
+# first step runs.
+#
+# A step's output is shown with GitHub's workflow commands turned into
+# terminal lines: `::error file=F,line=L::message` becomes
+# `error  F:L  message`, a warning or notice the same, and a group (an
+# Install step's) is framed as a tool's output is, `::group::Title` as a
+# blank line and `── Title ───…`, `::endgroup::` as the line below it;
+# `::add-mask::` goes. In colour when
+# the output is a terminal and NO_COLOR is unset. The Report step's own
+# annotations, and its link to a job summary there is none of, go too: its
+# list shows the same findings.
+#
+# Tools go to ~/.cache/8bit-industries/tools/<action> (INSTALL_DIR), which
+# needs no root and is on the PATH of every step; an Install step that finds
+# its pinned release there installs nothing. Needs bash 4, jq and yq (either
+# the Go or the Python one).
+set -euo pipefail
+
+die() { printf 'run-action: %s\n' "$1" >&2; exit 2; }
+usage="usage: $0 <action> [--env NAME=VALUE]... [--paths-from-args] [<file>...] | --check <action>"
+
+# ── parameters ──────────────────────────────────────────────────────────────
+# Everything this script reads from the environment.
+# Where the tools of every action are kept between runs.
+tools=${TOOLS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/8bit-industries/tools}
+
+# ── arguments ───────────────────────────────────────────────────────────────
+check=false
+if [ "${1-}" = --check ]; then check=true; shift; fi
+action=${1:?$usage}
+shift
+case "$action" in -* | */* | .*) die "$usage" ;; esac
+paths_from_args=false
+extra=()
+files=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --env)
+      [[ ${2-} =~ ^[A-Z_][A-Z0-9_]*= ]] || die "--env takes NAME=VALUE, not '${2-}'"
+      extra+=("$2")
+      shift 2
+      ;;
+    --paths-from-args) paths_from_args=true; shift ;;
+    --) shift; files+=("$@"); break ;;
+    -*) die "$usage" ;;
+    *) files+=("$1"); shift ;;
+  esac
+done
+
+# The names --env sets: a step's own `env:` of that name is not worked out.
+declare -A given=()
+for setting in "${extra[@]}"; do given[${setting%%=*}]=1; done
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+dir="$root/.github/actions/$action"
+[ -f "$dir/action.yml" ] || die "no action '${action}' in ${root}/.github/actions"
+
+# ── action.yml ──────────────────────────────────────────────────────────────
+# As JSON, for jq. The Go yq (as on a runner) writes JSON when asked to; the
+# Python one always does.
+command -v jq > /dev/null || die "needs jq on the PATH"
+command -v yq > /dev/null || die "needs yq on the PATH"
+if yq --version 2>&1 | grep -q mikefarah; then
+  json=$(yq -o=json '.' "$dir/action.yml")
+else
+  json=$(yq '.' "$dir/action.yml")
+fi
+[ "$(jq -r '.runs.using' <<< "$json")" = composite ] || die "${action} is not a composite action"
+
+# expression <text>: what a value of action.yml stands for, printed; dies
+# on an expression this script cannot work out. Reads `inputs` and
+# `outputs`, set below.
+expression() {
+  local text=$1 inner
+  if [[ $text != *'${{'* ]]; then printf '%s' "$text"; return; fi
+  [[ $text =~ ^\$\{\{[[:space:]]*([^[:space:]]+)[[:space:]]*\}\}$ ]] \
+    || die "${action}: cannot work out '${text}'"
+  inner=${BASH_REMATCH[1]}
+  if [[ $inner =~ ^inputs\.([A-Za-z0-9_-]+)$ ]]; then
+    printf '%s' "${inputs[${BASH_REMATCH[1]}]-}"
+  elif [[ $inner =~ ^steps\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+)$ ]]; then
+    printf '%s' "${outputs[${BASH_REMATCH[1]}.${BASH_REMATCH[2]}]-}"
+  elif [[ $inner =~ ^steps\.([A-Za-z0-9_-]+)\.outcome$ ]]; then
+    printf '%s' "${outcomes[${BASH_REMATCH[1]}]-}"
+  elif [[ $inner =~ ^(job|github|runner)\.[A-Za-z0-9_.-]+$ ]]; then
+    :
+  else
+    die "${action}: cannot work out '${text}'"
+  fi
+}
+
+# ── check ───────────────────────────────────────────────────────────────────
+# Every step before the first runs: a step this script cannot run stops it
+# here, not halfway.
+declare -A inputs=() outputs=() outcomes=()
+# A step's run: one script beside action.yml, or a shared one.
+script_run='^"\$GITHUB_ACTION_PATH/((\.\./\.\./scripts/)?[A-Za-z0-9_.-]+\.sh)"$'
+count=$(jq '.runs.steps | length' <<< "$json")
+for ((i = 0; i < count; i++)); do
+  step=$(jq -c ".runs.steps[$i]" <<< "$json")
+  name=$(jq -r --arg n "$((i + 1))" '.name // .id // "step \($n)"' <<< "$step")
+  uses=$(jq -r '.uses // ""' <<< "$step")
+  run=$(jq -r '.run // ""' <<< "$step")
+  condition=$(jq -r '.if // ""' <<< "$step")
+  if [ -n "$uses" ]; then
+    [[ $uses == actions/setup-node@* ]] || die "${action}: '${name}' uses ${uses}, which needs GitHub"
+    continue
+  fi
+  if [ "$name" = Report ]; then
+    [ "$condition" = "always()" ] || die "${action}: its Report step must run if: always()"
+  else
+    [ -z "$condition" ] || die "${action}: '${name}' runs if: ${condition}, which needs GitHub"
+  fi
+  jq -e 'has("working-directory") | not' <<< "$step" > /dev/null \
+    || die "${action}: '${name}' sets a working-directory"
+  [[ $run =~ $script_run ]] \
+    || die "${action}: '${name}' runs '${run}', not one script beside action.yml or in .github/scripts"
+  while IFS= read -r -d '' key && IFS= read -r -d '' value; do
+    if [ -z "${given[$key]-}" ]; then expression "$value" > /dev/null; fi
+  done < <(jq -j '(.env // {}) | to_entries[] | .key, "\u0000", (.value | tostring), "\u0000"' <<< "$step")
+done
+while IFS= read -r -d '' value; do
+  expression "$value" > /dev/null
+done < <(jq -j '(.inputs // {}) | to_entries[] | (.value.default // "" | tostring), "\u0000"' <<< "$json")
+if [ "$check" = true ]; then exit 0; fi
+
+# ── inputs ──────────────────────────────────────────────────────────────────
+# Each at its default, and `paths` the files given when asked.
+while IFS= read -r -d '' input && IFS= read -r -d '' value; do
+  inputs[$input]=$(expression "$value")
+done < <(jq -j '(.inputs // {}) | to_entries[] | .key, "\u0000", (.value.default // "" | tostring), "\u0000"' <<< "$json")
+if [ "$paths_from_args" = true ]; then
+  inputs[paths]=$(printf '%s\n' "${files[@]}")
+fi
+
+# ── runner ──────────────────────────────────────────────────────────────────
+# What a runner gives every step: a scratch directory, removed afterwards,
+# the action's own directory, and a job summary nobody reads here. The run
+# the Report step would link to does not exist: its variables only hold
+# something, as a step requires. The tools of the action are kept, and on
+# the PATH.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export GITHUB_ACTION_PATH="$dir" RUNNER_TEMP="$work" GITHUB_STEP_SUMMARY="$work/summary"
+export GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=local/run GITHUB_RUN_ID=0 GITHUB_RUN_ATTEMPT=1
+export INSTALL_DIR="$tools/$action"
+export PATH="$INSTALL_DIR:$PATH"
+mkdir -p "$INSTALL_DIR"
+
+# ── workflow commands ───────────────────────────────────────────────────────
+# show <report>: a step's output, its workflow commands turned into terminal
+# lines; with `true`, the Report step's annotations and summary link are
+# dropped instead, as its list shows the same.
+if [ -t 1 ] && [ -z "${NO_COLOR-}" ]; then
+  colours=$'\e[31m\t\e[33m\t\e[34m\t\e[2m\t\e[0m'
+else
+  colours=$'\t\t\t\t'
+fi
+show() {
+  awk -v report="$1" -v colours="$colours" -v width=72 '
+    BEGIN { split(colours, c, "\t"); red = c[1]; yellow = c[2]; blue = c[3]; dim = c[4]; off = c[5] }
+    # Workflow-command escapes: % CR LF in a message, and : , in a property.
+    function data(s) { gsub(/%0D/, "", s); gsub(/%0A/, " ", s); gsub(/%25/, "%", s); return s }
+    function prop(s) { gsub(/%3A/, ":", s); gsub(/%2C/, ",", s); return data(s) }
+    /^::(error|warning|notice)( [^:]*)?::/ {
+      if (report == "true") next
+      match($0, /^::[a-z]+/); level = substr($0, 3, RLENGTH - 2)
+      rest = substr($0, RLENGTH + 1)
+      split("", p)
+      if (substr(rest, 1, 1) == " ") {
+        end = index(rest, "::"); props = substr(rest, 2, end - 2); rest = substr(rest, end)
+        n = split(props, kv, ",")
+        for (k = 1; k <= n; k++) { eq = index(kv[k], "="); p[substr(kv[k], 1, eq - 1)] = prop(substr(kv[k], eq + 1)) }
+      }
+      message = data(substr(rest, 3))
+      where = ("file" in p) ? p["file"] (("line" in p) ? ":" p["line"] : "") "  " : ""
+      colour = level == "error" ? red : level == "warning" ? yellow : blue
+      printf "%s%-7s %s%s%s\n", colour, level, where, message, off
+      next
+    }
+    # rule(text): `── text ` and as many ─ as make it as wide as the lines of
+    # box.sh tool_start and tool_end; with no text, the plain line. Counted in
+    # characters, as some awks count length() in bytes: ─ is three, and a
+    # group title is plain ASCII.
+    function rule(text,   line, n, used) {
+      line = text == "" ? "" : "── " text " "
+      used = text == "" ? 0 : length(text) + 4
+      for (n = used; n < width; n++) line = line "─"
+      return line
+    }
+    /^::group::/ { printf "\n%s\n", rule(substr($0, 10)); next }
+    /^::endgroup::/ { print rule(""); next }
+    /^::add-mask::/ { next }
+    report == "true" && /^  Summary: / { next }
+    { print }
+  '
+}
+
+# ── steps ───────────────────────────────────────────────────────────────────
+# In order, each with its own env, its own GITHUB_OUTPUT read back for the
+# steps after it, and the --env variables. After the first that fails only
+# Report runs, and the run ends with that step's exit code.
+failed=0
+for ((i = 0; i < count; i++)); do
+  step=$(jq -c ".runs.steps[$i]" <<< "$json")
+  name=$(jq -r --arg n "$((i + 1))" '.name // .id // "step \($n)"' <<< "$step")
+  id=$(jq -r '.id // ""' <<< "$step")
+  if jq -e 'has("uses")' <<< "$step" > /dev/null; then continue; fi
+  report=false
+  if [ "$name" = Report ]; then report=true; fi
+  if [ "$failed" -ne 0 ] && [ "$report" != true ]; then
+    if [ -n "$id" ]; then outcomes[$id]=skipped; fi
+    continue
+  fi
+  run=$(jq -r '.run' <<< "$step")
+  [[ $run =~ $script_run ]]
+  script=${BASH_REMATCH[1]}
+
+  environment=()
+  while IFS= read -r -d '' key && IFS= read -r -d '' value; do
+    if [ -z "${given[$key]-}" ]; then environment+=("$key=$(expression "$value")"); fi
+  done < <(jq -j '(.env // {}) | to_entries[] | .key, "\u0000", (.value | tostring), "\u0000"' <<< "$step")
+  output="$work/output.$i"
+  : > "$output"
+
+  set +e
+  env "${environment[@]}" "${extra[@]}" GITHUB_OUTPUT="$output" "$dir/$script" 2>&1 | show "$report"
+  status=${PIPESTATUS[0]}
+  set -e
+
+  # name=value lines, and name<<DELIMITER blocks for a value of several:
+  # read on a failure too, as the Report step needs where the reports went.
+  if [ -n "$id" ]; then
+    while IFS= read -r line; do
+      if [[ $line =~ ^([A-Za-z0-9_-]+)\<\<(.+)$ ]]; then
+        key=${BASH_REMATCH[1]} delimiter=${BASH_REMATCH[2]} value=""
+        while IFS= read -r line && [ "$line" != "$delimiter" ]; do value+="${value:+$'\n'}$line"; done
+        outputs[$id.$key]=$value
+      elif [[ $line =~ ^([A-Za-z0-9_-]+)=(.*)$ ]]; then
+        outputs[$id.${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
+      fi
+    done < "$output"
+  fi
+
+  if [ "$status" -ne 0 ]; then
+    if [ "$failed" -eq 0 ]; then failed=$status; fi
+    if [ -n "$id" ]; then outcomes[$id]=failure; fi
+  elif [ -n "$id" ]; then
+    outcomes[$id]=success
+  fi
+done
+exit "$failed"

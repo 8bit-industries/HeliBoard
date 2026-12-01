@@ -23,10 +23,13 @@ default_paths=.
 default_severity=warning
 
 # ── helpers ─────────────────────────────────────────────────────────────────
-# box and inputs, which draw the heading.
+# box and inputs, which draw the heading, and exclusions, which leaves out
+# what the .ignore files match.
 export LC_ALL=C.UTF-8 # ${#…} counts characters, not bytes
 # shellcheck source=../../scripts/box.sh
 . "$action_path/../../scripts/box.sh"
+# shellcheck source=../../scripts/exclusions.sh
+. "$action_path/../../scripts/exclusions.sh"
 
 # ── severity ────────────────────────────────────────────────────────────────
 # One of shellcheck's four levels; anything else stops here, before a
@@ -57,12 +60,21 @@ else
   linting="linting ${count} paths"
 fi
 
+# ── exclusions ──────────────────────────────────────────────────────────────
+# The tracked files under the paths, less what default.ignore beside this
+# script and the repository's own .github/configs/shell-linter.ignore match,
+# for lint.sh to pick the shell scripts from.
+mapfile -d '' -t targets < "$paths"
+exclusions "$action_path/default.ignore" .github/configs/shell-linter.ignore \
+  "$runner_temp/$(basename "$action_path")" "${targets[@]}"
+
 # ── heading ─────────────────────────────────────────────────────────────────
-# The 8bit industries box, the inputs and the configuration under it, and a
-# blank line.
-box "8bit industries" "SHELL LINTER" "shellcheck ${shellcheck_version} · ${linting} · from ${severity}"
+# The 8bit industries box, the inputs, the configuration, the repository's
+# own .ignore when it has one and what the exclusions skipped, and a blank
+# line.
+box "8bit industries" "🐚 SHELL LINTER" "shellcheck ${shellcheck_version} · ${linting} · from ${severity}"
 inputs paths "$(mark_default "$(tr '\0' '\n' < "$paths")" "$default_paths")" severity "$(mark_default "$severity" "$default_severity")"
-info config "$(mark_config shell-linter.rc)"
+info config "$(mark_config shell-linter.rc)" "${exclusions_info[@]}"
 echo # a blank line closes the heading
 
 # ── outputs ─────────────────────────────────────────────────────────────────

@@ -30,6 +30,18 @@ if [ "${#assets[@]}" -eq 0 ]; then
   exit 1
 fi
 
+# ── tag ─────────────────────────────────────────────────────────────────────
+# gh would release an existing tag as it is, wherever it points, and ignore
+# --target: a tag that exists fails instead. Only GitHub's 404 says it does
+# not; any other failure, a rate limit or an outage, leaves it unknown.
+if lookup=$(gh api "repos/${repository}/git/ref/tags/${tag}" 2>&1); then
+  echo "::error::The tag ${tag} exists already."
+  exit 1
+elif [[ "$lookup" != *"HTTP 404"* ]]; then
+  echo "::error::Could not check whether the tag ${tag} exists: ${lookup}"
+  exit 1
+fi
+
 # ── notes ───────────────────────────────────────────────────────────────────
 notes="$runner_temp/release-notes.md"
 {

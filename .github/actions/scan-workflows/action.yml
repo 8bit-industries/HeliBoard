@@ -4,8 +4,10 @@ name: Scan workflows
 description: >-
   Scan the GitHub Actions workflows and composite actions of the checkout for
   security problems, with zizmor: template injection, unpinned actions,
-  credentials left in a checkout, overbroad permissions. Fails when the paths
-  hold no workflow or action.
+  credentials left in a checkout, overbroad permissions. Leaves out what
+  default.ignore beside this action and the repository's
+  .github/configs/workflow-scanner.ignore match. Fails when the paths hold no
+  workflow or action.
 
 inputs:
   github-token:
@@ -52,6 +54,7 @@ runs:
       id: scan
       shell: bash
       env:
+        TOOL: ${{ steps.prepare.outputs.tool }}
         GH_TOKEN: ${{ inputs.github-token }}
       run: '"$GITHUB_ACTION_PATH/scan.sh"'
 
@@ -62,7 +65,7 @@ runs:
       if: always()
       shell: bash
       env:
-        TITLE: WORKFLOW SCANNER
+        TITLE: 📜 WORKFLOW SCANNER
         TOOL: ${{ steps.prepare.outputs.tool }}
         REPORTS: ${{ steps.scan.outputs.reports }}
         OUTCOME: ${{ steps.scan.outcome }}

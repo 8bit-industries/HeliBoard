@@ -1,4 +1,4 @@
-name: 8bit keyboard
+name: keyboard
 
 # What a run is called in the list of runs. It is fixed when the run starts,
 # before any job has run, so it can carry the branch but not the version;
@@ -7,7 +7,7 @@ name: 8bit keyboard
 # A pull request's run also carries the pull request's title. A push or a
 # manual run does not get the commit message: a squash commit's message is
 # the whole pull request body, and an expression cannot cut it to one line.
-run-name: "8bit keyboard ${{ github.head_ref || github.ref_name }}${{ github.event.pull_request.title && format(': {0}', github.event.pull_request.title) || '' }}"
+run-name: "keyboard ${{ github.head_ref || github.ref_name }}${{ github.event.pull_request.title && format(': {0}', github.event.pull_request.title) || '' }}"
 
 # The pipeline of this fork. `beta` is the fork's own line and its default
 # branch; `main` is upstream's latest stable release and nothing else, so
@@ -17,8 +17,9 @@ run-name: "8bit keyboard ${{ github.head_ref || github.ref_name }}${{ github.eve
 # `detect-changes` first, then the checks, then `security-gate`, then the
 # release. The first and the last job are named for the Feature, so the one
 # required check reads `⌨️ keyboard / 🚧 security-gate`. The job.*.yaml
-# templates and the actions they call, other than the Android ones, are
-# copies of the 8bit-industries building blocks: a public repository cannot
+# templates other than job.version.yaml, and the actions they call, are
+# Copies of the 8bit-industries building blocks, made with
+# copy-job-templates.sh and never edited here: a public repository cannot
 # call a private one's workflows.
 #
 # Every run is given a version first, and the APK is named after it:
@@ -74,34 +75,29 @@ jobs:
 
   # The checks start right after detect-changes, in parallel.
   #
-  # `🛡️ scan / 🐛 code` covers the fork's own code only: the pipeline under
-  # .github/. The app and tools/ are upstream HeliBoard's, and the first
-  # scan of them found 125 findings there, 89 of the 90 errors upstream's
-  # constant debug-flag conditions. Fixing or silencing those in place would
-  # make every upstream release a merge conflict. The other scans cover the
-  # whole checkout. The dependency scan reads the gradle.lockfile of each
-  # project, written through .github/configs/pipeline.init.gradle.
+  # Every scan covers the whole checkout. `🛡️ scan / 🐛 code` leaves out
+  # upstream HeliBoard's code, in .github/configs/code-scanner.ignore, so it
+  # reads the fork's own: the pipeline under .github/. The dependency scan
+  # reads the gradle.lockfile of each project, written through
+  # .github/configs/pipeline.init.gradle.
   scan:
     name: 🛡️ scan
     needs: [detect-changes]
     if: needs.detect-changes.outputs.detected == 'true'
     uses: ./.github/workflows/job.scan.yaml
     with:
-      code-paths: |
-        .github
-      # No infrastructure as code in this repository.
+      # No infrastructure as code and no container image in this repository.
       iac: false
+      images: false
 
-  # The fork's own shell scripts only: app/src/main/jni/run-tests.sh is
-  # upstream's, for the same reason as the code scan.
+  # Every lint covers the whole checkout, less upstream's shell scripts and
+  # docs, in .github/configs/shell-linter.ignore and markdown-linter.ignore,
+  # for the same reason as the code scan.
   lint:
     name: 🧹 lint
     needs: [detect-changes]
     if: needs.detect-changes.outputs.detected == 'true'
     uses: ./.github/workflows/job.lint.yaml
-    with:
-      shell-paths: |
-        .github
 
   # Before the build, so the build can name the APK after the version.
   version:
@@ -124,13 +120,14 @@ jobs:
     name: 🧪 test
     needs: [detect-changes]
     if: needs.detect-changes.outputs.detected == 'true'
-    uses: ./.github/workflows/job.test-android.yaml
+    uses: ./.github/workflows/job.test.yaml
     with:
-      task: testRunTestsUnitTest
-      arguments: >-
+      android: true
+      android-task: testRunTestsUnitTest
+      android-arguments: >-
         --init-script .github/configs/pipeline.init.gradle
         -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
-      java-version: "21"
+      android-java-version: "21"
 
   # A pull request builds the same release variant but leaves it unsigned:
   # it only has to prove the code builds, and the signing key stays out of
@@ -139,16 +136,17 @@ jobs:
     name: 🔨 build
     needs: [detect-changes, version]
     if: needs.detect-changes.outputs.detected == 'true'
-    uses: ./.github/workflows/job.build-android.yaml
+    uses: ./.github/workflows/job.build.yaml
     with:
-      task: assembleRelease
-      apk-directory: app/build/outputs/apk/release
-      sign: ${{ github.event_name != 'pull_request' }}
-      apk-name: ${{ needs.version.outputs.apk-name }}
+      android: true
+      android-task: assembleRelease
+      android-apk-directory: app/build/outputs/apk/release
+      android-sign: ${{ github.event_name != 'pull_request' }}
+      android-apk-name: ${{ needs.version.outputs.apk-name }}
       # The APK carries the whole version of the run, so the about screen
       # shows the release it is, not only the upstream version.
-      version-name: ${{ needs.version.outputs.version }}
-      expected-version-name: ${{ needs.version.outputs.version }}
+      android-version-name: ${{ needs.version.outputs.version }}
+      android-expected-version-name: ${{ needs.version.outputs.version }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -176,10 +174,13 @@ jobs:
       github.ref == 'refs/heads/beta'
       && needs.detect-changes.outputs.detected == 'true'
       && needs.version.outputs.publish == 'true'
+    # job.release.yaml asks for both, whichever places it releases to.
     permissions:
       contents: write
-    uses: ./.github/workflows/job.release-github.yaml
+      packages: write
+    uses: ./.github/workflows/job.release.yaml
     with:
-      artifact-name: ${{ needs.build.outputs.artifact-name }}
-      tag: ${{ needs.version.outputs.tag }}
-      title: ${{ needs.version.outputs.title }}
+      github: true
+      github-artifact-name: ${{ needs.build.outputs.android-artifact-name }}
+      github-tag: ${{ needs.version.outputs.tag }}
+      github-title: ${{ needs.version.outputs.title }}

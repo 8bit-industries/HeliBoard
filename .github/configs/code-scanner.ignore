@@ -1,45 +1,16 @@
-# Copy of the 8bit-industries default configuration code-scanner.ignore.
-# Do not edit it here: change the source and copy it again, or
-# replace this file with the repository's own.
-# opengrep 1.33.1 ignore file for `🛡️ scan / 🐛 code`, in semgrep's format.
-# Docs: https://semgrep.dev/docs/ignoring-files-folders-code
+# Exclusions of `🛡️ scan / 🐛 code` for this repository, added to the
+# action's default.ignore: one git glob per line.
 #
-# The org default, used by any repository without its own
-# .github/configs/code-scanner.ignore. A root .semgrepignore REPLACES opengrep's
-# built-in ignores instead of adding to them, so this file repeats them:
-# everything below the next comment is opengrep v1.33.1's built-in list
-# (default_semgrepignore_for_semgrep_scan, src/targeting/Semgrepignore.ml).
-# A repository's own file replaces this one; start from a copy. .gitignore
-# is honoured either way.
-
-# Administrative folder or file used by popular version control systems
-.git
-.svn
-.hg
-_darcs
-CVS
-
-# Paths to files and folders that are typically large and ignorable
-build/
-vendor/
-dist/
-*.min.js
-.env/
-.tox/
-
-# Package managers
-node_modules/
-.npm/
-.yarn/
-.venv/
-_opam/
-_build/
-_cargo/
-# Note that PHP composer uses vendor/ and C++ conan uses build/
-# .venv is used both by Go and Python.
-
-# Common test paths
-test/
-tests/
-testsuite/
-*_test.go
+# Upstream HeliBoard's code, not the fork's own: the app, its tools, the
+# Gradle build and wrapper. The fork's own code is the pipeline under
+# .github/, which is scanned. The first scan of upstream's code found 125
+# findings, 89 of the 90 errors its constant debug-flag conditions; fixing
+# or silencing them in place would make every upstream release a merge
+# conflict.
+app/**
+tools/**
+gradle/**
+gradlew
+gradlew.bat
+build.gradle.kts
+settings.gradle

@@ -1,0 +1,11 @@
+# Exclusions of `🧹 lint / 📝 markdown` for this repository, added to the
+# action's default.ignore: one git glob per line.
+#
+# Upstream HeliBoard's docs, not the fork's own, for the same reason as
+# code-scanner.ignore: rewriting them in the 8bit style would make every
+# upstream release a merge conflict.
+README.md
+CONTRIBUTING.md
+AI_USAGE.md
+layouts.md
+tools/**/*.md

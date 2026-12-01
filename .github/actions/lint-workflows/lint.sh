@@ -16,6 +16,13 @@ runner_temp=${RUNNER_TEMP:?}               # the runner's scratch directory
 github_output=${GITHUB_OUTPUT:?}           # file the step's outputs are appended to
 actionlint_version=${ACTIONLINT_VERSION:?} # the installed release, for the SARIF
 config=${CONFIG:?}                         # the config Prepare chose for actionlint
+tool=${TOOL:-actionlint}  # tool and version, for the line above its output; its name when unset
+
+# ── helpers ─────────────────────────────────────────────────────────────────
+# tool_start and tool_end, the lines around the tool's own output.
+export LC_ALL=C.UTF-8 # ${#…} counts characters, not bytes
+# shellcheck source=../../scripts/box.sh
+. "$action_path/../../scripts/box.sh"
 
 # ── configs ─────────────────────────────────────────────────────────────────
 # actionlint's config as Prepare chose it, and the repository's own
@@ -41,8 +48,10 @@ echo "reports=${reports}" >> "$github_output"
 # and that fails the step with its own message.
 status=0
 mapfile -d '' -t files < "$runner_temp/$(basename "$action_path").files"
+tool_start "$tool"
 actionlint -format '{{json .}}' -shellcheck "$action_path/shellcheck.sh" -config-file "$config" \
   -- "${files[@]}" > "$reports/workflows.json" || status=$?
+tool_end
 if [ "$status" -gt 1 ]; then
   cat "$reports/workflows.json"
   rm -f "$reports/workflows.json"

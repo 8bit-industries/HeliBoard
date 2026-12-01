@@ -4,8 +4,10 @@ name: Scan code
 description: >-
   Scan the source in the checkout with opengrep and the opengrep-rules packs:
   by default only the packs for the languages tracked under `paths`, plus
-  `yaml` and `generic`. Silence a false positive in place with
-  `# nosemgrep: <rule id>` and the reason on the line above.
+  `yaml` and `generic`. Leaves out what default.ignore beside this action
+  (opengrep's own list) and the repository's
+  .github/configs/code-scanner.ignore match. Silence a false positive in
+  place with `# nosemgrep: <rule id>` and the reason on the line above.
 
 inputs:
   paths:
@@ -58,6 +60,8 @@ runs:
     - name: Scan code
       id: scan
       shell: bash
+      env:
+        TOOL: ${{ steps.prepare.outputs.tool }}
       run: '"$GITHUB_ACTION_PATH/scan.sh"'
 
     # Annotations, the result box with a link to the job summary, the log
@@ -67,7 +71,7 @@ runs:
       if: always()
       shell: bash
       env:
-        TITLE: CODE SCANNER
+        TITLE: 🐛 CODE SCANNER
         TOOL: ${{ steps.prepare.outputs.tool }}
         REPORTS: ${{ steps.scan.outputs.reports }}
         OUTCOME: ${{ steps.scan.outcome }}

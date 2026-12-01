@@ -5,8 +5,8 @@ name: job.scan
 on:
   workflow_call:
     inputs:
-      # Per subject: a boolean named after it that runs it (on, except
-      # `images`, which needs an artifact), then what it covers, one path per
+      # Per subject: a boolean named after it that runs it (on by default),
+      # then what it covers, one path per
       # line, relative to the checkout. One set per subject, so narrowing or
       # switching off one scan leaves the others whole.
       secrets:
@@ -64,9 +64,11 @@ on:
 
       # `🛡️ scan / 🐳 images` scans an artifact, so it takes no paths.
       images:
-        description: Run `🛡️ scan / 🐳 images`; needs `image-artifact`.
+        description: >-
+          Run `🛡️ scan / 🐳 images`; needs `image-artifact`. Switch it off in a
+          repository without an image to scan.
         type: boolean
-        default: false
+        default: true
       image-artifact:
         description: >-
           Name of an artifact of this run holding image.tar, the output of

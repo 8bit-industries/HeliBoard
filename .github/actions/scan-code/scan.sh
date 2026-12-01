@@ -9,34 +9,63 @@ action_path=${GITHUB_ACTION_PATH:?}    # this action's directory
 runner_temp=${RUNNER_TEMP:?}           # the runner's scratch directory
 github_output=${GITHUB_OUTPUT:?}       # file the step's outputs are appended to
 step_summary=${GITHUB_STEP_SUMMARY:?}  # file the job summary is appended to
+tool=${TOOL:-opengrep}  # tool and version, for the line above its output; its name when unset
+
+# ── helpers ─────────────────────────────────────────────────────────────────
+# tool_start and tool_end, the lines around the tool's own output, and
+# cover, which names what the exclusions leave out.
+export LC_ALL=C.UTF-8 # ${#…} counts characters, not bytes
+# shellcheck source=../../scripts/box.sh
+. "$action_path/../../scripts/box.sh"
+# shellcheck source=../../scripts/exclusions.sh
+. "$action_path/../../scripts/exclusions.sh"
 
 # ── rule packs and paths ────────────────────────────────────────────────────
 # The packs and paths Prepare chose, as opengrep arguments; the packs
 # also go to the job summary.
 loaded=$(paste -sd ' ' "$runner_temp/scan-code.packs")
 echo "Rule packs: \`${loaded}\`" >> "$step_summary"
-mapfile -d '' -t paths < "$runner_temp/$(basename "$action_path").paths"
-rules="$runner_temp/scan-code-rules"
+prefix="$runner_temp/$(basename "$action_path")"
+mapfile -d '' -t paths < "$prefix.paths"
+# Where rules.sh keeps the rules: beside the binary on a machine.
+rules="${INSTALL_DIR:-$runner_temp}/scan-code-rules"
 config=()
 while IFS= read -r pack; do
   config+=(--config "$rules/$pack")
 done < "$runner_temp/scan-code.packs"
 
 # ── ignore file ─────────────────────────────────────────────────────────────
-# The repository's semgrepignore, or the shared default, put where opengrep
-# reads it.
+# What the exclusions leave out, written where opengrep reads it: a
+# .semgrepignore at the root of the checkout, the only place it looks, with
+# no flag for another path. It replaces opengrep's built-in list, which
+# default.ignore beside this script holds instead.
 #
-# opengrep reads its ignore file from the root of the checkout only,
-# with no flag for another path: copy it there. A root .semgrepignore
-# replaces opengrep's built-in ignores, which is why the default
-# repeats them.
-ignore=.github/configs/code-scanner.ignore
-if [ ! -f "$ignore" ]; then ignore="$action_path/../../configs/code-scanner.ignore"; fi
-echo "Config: $ignore"
-if [ -f .semgrepignore ]; then
-  echo "::warning file=.semgrepignore::replaced by ${ignore}; keep the repository's ignores in .github/configs/code-scanner.ignore"
-fi
-cp "$ignore" .semgrepignore
+# .semgrepignore is gitignore's syntax, where a glob also matches the
+# directories it names, and everything under them, and a name without a
+# slash matches at any depth; git's globs, as Prepare matched them, do
+# neither. So the file holds no glob of the exclusions: it holds the files
+# and directories they left out, each anchored to the root with a leading
+# slash, a directory only when it holds no file left in, and a character
+# gitignore would read as a wildcard or an escape (* ? [ ] \), or a trailing
+# space, written as `?`, the one escape opengrep 1.33.1 matches.
+# What git does not track is left out too: opengrep would read an untracked
+# file that a pipeline's checkout never has.
+cat "$prefix.excluded" "$prefix.untracked" > "$prefix.unread"
+{
+  echo "# scan-code: what default.ignore and .github/configs/code-scanner.ignore leave out."
+  while IFS= read -r -d '' entry; do
+    entry=$(printf '%s' "$entry" | sed 's/[][*?\\]/?/g')
+    trailing=""
+    while [[ $entry == *" " ]]; do
+      entry=${entry% }
+      trailing+="?"
+    done
+    printf '/%s%s\n' "${entry#./}" "$trailing"
+  done < <(cover "$prefix.unread" "$prefix.included" "${paths[@]}")
+} > "$prefix.semgrepignore"
+lines=$(grep -vc '^#' "$prefix.semgrepignore" || true)
+echo "Files left out: $(nul_count "$prefix.excluded"), lines of .semgrepignore: ${lines}"
+cp "$prefix.semgrepignore" .semgrepignore
 
 # ── reports ─────────────────────────────────────────────────────────────────
 # Where the SARIF goes, set as the step's output before the scanner
@@ -52,8 +81,10 @@ echo "reports=${reports}" >> "$github_output"
 # --exclude .semgrepignore: the copy is this action's doing, and the
 # generic pack's changed-semgrepignore rule would fire on it.
 status=0
+tool_start "$tool"
 opengrep scan --error --exclude .semgrepignore "${config[@]}" \
   --sarif-output "$reports/code.sarif" -- "${paths[@]}" || status=$?
+tool_end
 
 # ── rule ids ────────────────────────────────────────────────────────────────
 # Shortened to the rule's own name.

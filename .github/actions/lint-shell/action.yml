@@ -5,8 +5,10 @@ description: >-
   Lint the shell scripts of the checkout with shellcheck: quoting, word
   splitting, ignored failures, non-portable syntax, unset variables. A shell
   script is a tracked file ending in .sh, .bash, .dash, .ksh or .bats, or
-  starting with a sh, bash, dash, ksh or bats shebang. Fails when the paths
-  hold none.
+  starting with a sh, bash, dash, ksh or bats shebang, that neither
+  default.ignore beside this action nor the repository's
+  .github/configs/shell-linter.ignore matches. Fails when the paths hold
+  none.
 
 inputs:
   paths:
@@ -50,6 +52,7 @@ runs:
       id: lint
       shell: bash
       env:
+        TOOL: ${{ steps.prepare.outputs.tool }}
         SEVERITY: ${{ steps.prepare.outputs.severity }}
         SHELLCHECK_VERSION: ${{ steps.prepare.outputs.version }}
       run: '"$GITHUB_ACTION_PATH/lint.sh"'
@@ -61,7 +64,7 @@ runs:
       if: always()
       shell: bash
       env:
-        TITLE: SHELL LINTER
+        TITLE: 🐚 SHELL LINTER
         KIND: lint
         TOOL: ${{ steps.prepare.outputs.tool }}
         REPORTS: ${{ steps.lint.outputs.reports }}

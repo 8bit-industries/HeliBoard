@@ -22,7 +22,7 @@ repository=${GITHUB_REPOSITORY:?}        # owner/name
 run_id=${GITHUB_RUN_ID:?}                # this workflow run
 run_attempt=${GITHUB_RUN_ATTEMPT:?}      # its attempt
 title=${TITLE:?}                         # what scanned, as in its heading, e.g. CODE SCANNER
-kind=${KIND:-scan}                       # scan or lint, for the wording of the result box and summary
+kind=${KIND:-scan}                       # scan, lint or test, for the wording of the result box and summary
 tool=${TOOL?}                            # tool and version, e.g. opengrep 1.33.1, for the job summary; empty when Prepare failed
 reports_dir=${REPORTS?}                  # directory of the scan's *.sarif; empty or missing means no findings
 outcome=${OUTCOME?}                      # the scan step's outcome, steps.<id>.outcome
@@ -48,9 +48,11 @@ max_rows=200
 case "$default_level" in error|warning|note) ;; *) default_level=warning ;; esac
 
 # ── wording ─────────────────────────────────────────────────────────────────
-# What ran, for the result box and the summary: a scanner or a linter.
+# What ran, for the result box and the summary: a scanner, a linter or a
+# test runner.
 case "$kind" in
   lint) tool_noun=linter took="Lint took" ;;
+  test) tool_noun="test runner" took="Tests took" ;;
   *) tool_noun=scanner took="Scan took" ;;
 esac
 

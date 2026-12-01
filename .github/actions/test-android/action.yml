@@ -1,0 +1,94 @@
+# Copy of the 8bit-industries shared action test-android.
+# Do not edit it here: change the source and copy it again.
+name: Test Android
+description: >-
+  Run the unit tests of the checked-out Gradle project, Android or not,
+  through its Gradle wrapper: installs a JDK and Gradle with setup-gradle,
+  runs one task and reports every failing test from Gradle's JUnit XML
+  results. Needs a checkout first. Fails when the task is empty, when the
+  directory has no executable gradlew, and when the task fails.
+
+inputs:
+  task:
+    description: >-
+      The Gradle task that runs the tests, e.g. test or testDebugUnitTest.
+      An empty task fails the action.
+    required: true
+  arguments:
+    description: Extra Gradle arguments, space-separated, e.g. -Pkey=value.
+    required: false
+    default: ""
+  java-version:
+    description: JDK major version to build with.
+    required: false
+    default: "17"
+  directory:
+    description: The project's root directory, where gradlew is, relative to the checkout.
+    required: false
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare
+      id: prepare
+      shell: bash
+      env:
+        # Through the environment rather than interpolated into the script,
+        # so an input cannot inject shell.
+        TASK: ${{ inputs.task }}
+        ARGUMENTS: ${{ inputs.arguments }}
+        JAVA_VERSION: ${{ inputs.java-version }}
+        DIRECTORY: ${{ inputs.directory }}
+      run: '"$GITHUB_ACTION_PATH/prepare.sh"'
+
+    # By its full reference at @main: in a composite action `./` is the
+    # calling job's checkout, not this action's repository. In a Copy it
+    # is ./.github/actions/setup-gradle, the copy made beside this one.
+    - name: Set up Gradle
+      uses: ./.github/actions/setup-gradle
+      with:
+        java-version: ${{ steps.prepare.outputs.java-version }}
+
+    - name: Test Android
+      id: test
+      shell: bash
+      # The input, not Prepare's output: inputs is the one context GitHub
+      # documents for a composite step's working-directory.
+      working-directory: ${{ inputs.directory || '.' }}
+      env:
+        TASK: ${{ steps.prepare.outputs.task }}
+        ARGUMENTS: ${{ inputs.arguments }}
+        DIRECTORY: ${{ steps.prepare.outputs.directory }}
+        TOOL: ${{ steps.prepare.outputs.tool }}
+      run: '"$GITHUB_ACTION_PATH/test.sh"'
+
+    # Annotations, the result box with a link to the job summary, the log
+    # list and the summary table, from the SARIF written above, whether the
+    # tests passed or not. Run from the same checkout as this action.
+    - name: Report
+      if: always()
+      shell: bash
+      env:
+        TITLE: 🤖 ANDROID TESTER
+        KIND: test
+        TOOL: ${{ steps.prepare.outputs.tool }}
+        REPORTS: ${{ steps.test.outputs.reports }}
+        OUTCOME: ${{ steps.test.outcome }}
+        STARTED_AT: ${{ steps.prepare.outputs.started-at }}
+        DEFAULT_LEVEL: error
+        CHECK_RUN_ID: ${{ job.check_run_id }}
+      run: '"$GITHUB_ACTION_PATH/../../scripts/report-scan.sh"'
+
+    # Here rather than in the calling job: the action knows the project's
+    # directory, and every caller, a Copy or a job that uses the action
+    # directly, keeps Gradle's HTML reports of a failed run without a step
+    # of its own. Only when the tests ran and failed: a run stopped by
+    # Prepare has no report.
+    - name: Upload reports
+      if: failure() && steps.test.outcome == 'failure'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: test-reports
+        path: ${{ inputs.directory || '.' }}/**/build/reports
+        if-no-files-found: ignore

@@ -1,0 +1,148 @@
+# Copy of the 8bit-industries shared action build-android.
+# Do not edit it here: change the source and copy it again.
+name: Build Android
+description: >-
+  Build the APK of one build variant of the checked-out Android project,
+  sign it unless told not to, name it, and upload it as a workflow artifact
+  of that name; on a failure, upload the build reports instead. Needs a
+  checkout. Fails when the build does, when `sign` is on and a signing input
+  is empty, when the variant's directory does not hold exactly one APK, and
+  when the APK's versionName differs from the expected one.
+
+inputs:
+  task:
+    description: Gradle task that assembles the variant, e.g. assembleRelease.
+    required: false
+    default: assembleRelease
+  apk-directory:
+    description: Directory the task writes its APKs to, relative to the checkout.
+    required: false
+    default: app/build/outputs/apk/release
+  sign:
+    description: Sign the APK with the keystore inputs, "true" or "false".
+    required: false
+    default: "true"
+  apk-name:
+    description: >-
+      Name of the APK without `.apk`, and of the workflow artifact it is
+      uploaded as, e.g. your-app-1.2.0. An unsigned build gets `-unsigned`
+      appended.
+    required: true
+  version-name:
+    description: >-
+      versionName to build the APK with, handed to Gradle as the project
+      property versionNameOverride. Empty keeps the build file's own.
+    required: false
+    default: ""
+  expected-version-name:
+    description: versionName the APK must carry. Empty skips the check.
+    required: false
+    default: ""
+  java-version:
+    description: JDK major version to build with.
+    required: false
+    default: "17"
+  keystore-base64:
+    description: The signing keystore, base64-encoded. Needed when `sign` is on.
+    required: false
+    default: ""
+  keystore-password:
+    description: Password of the keystore. Needed when `sign` is on.
+    required: false
+    default: ""
+  key-alias:
+    description: Alias of the signing key inside the keystore. Needed when `sign` is on.
+    required: false
+    default: ""
+  key-password:
+    description: Password of the signing key. Needed when `sign` is on.
+    required: false
+    default: ""
+
+outputs:
+  artifact-name:
+    description: Name of the workflow artifact holding the APK; the APK's name without `.apk`, `-unsigned` included.
+    value: ${{ steps.name-apk.outputs.name }}
+  version-name:
+    description: versionName of the built application, read back from the APK.
+    value: ${{ steps.name-apk.outputs.version-name }}
+  version-code:
+    description: versionCode of the built application, read back from the APK.
+    value: ${{ steps.name-apk.outputs.version-code }}
+
+runs:
+  using: composite
+  steps:
+    # First, so the heading is the first thing in the log. Of the keystore
+    # inputs it is told only whether each was given, never the secret.
+    - name: Prepare
+      shell: bash
+      env:
+        # Through the environment rather than interpolated into the script,
+        # so an input cannot inject shell.
+        TASK: ${{ inputs.task }}
+        APK_DIRECTORY: ${{ inputs.apk-directory }}
+        SIGN: ${{ inputs.sign }}
+        APK_NAME: ${{ inputs.apk-name }}
+        VERSION_NAME: ${{ inputs.version-name }}
+        EXPECTED_VERSION_NAME: ${{ inputs.expected-version-name }}
+        JAVA_VERSION: ${{ inputs.java-version }}
+        KEYSTORE_BASE64_GIVEN: ${{ inputs.keystore-base64 != '' }}
+        KEYSTORE_PASSWORD_GIVEN: ${{ inputs.keystore-password != '' }}
+        KEY_ALIAS_GIVEN: ${{ inputs.key-alias != '' }}
+        KEY_PASSWORD_GIVEN: ${{ inputs.key-password != '' }}
+      run: '"$GITHUB_ACTION_PATH/build-android.sh"'
+
+    # In a composite action `./` is the calling job's checkout, so the
+    # actions of this repository are called at @main.
+    - name: Setup Gradle
+      uses: ./.github/actions/setup-gradle
+      with:
+        java-version: ${{ inputs.java-version }}
+
+    # The Android SDK is preinstalled on the runner (ANDROID_HOME) with its
+    # licences accepted, so the Android Gradle plugin downloads any SDK or
+    # NDK package the project pins and the image lacks.
+    - name: Build
+      uses: ./.github/actions/run-gradle
+      env:
+        # Gradle reads ORG_GRADLE_PROJECT_<name> as the project property <name>.
+        ORG_GRADLE_PROJECT_versionNameOverride: ${{ inputs.version-name }}
+      with:
+        task: ${{ inputs.task }}
+
+    # After the build, with apksigner, so the build files need no
+    # signingConfig and no keystore path.
+    - name: Sign
+      if: inputs.sign == 'true'
+      uses: ./.github/actions/sign-apk
+      with:
+        apk-directory: ${{ inputs.apk-directory }}
+        keystore-base64: ${{ inputs.keystore-base64 }}
+        keystore-password: ${{ inputs.keystore-password }}
+        key-alias: ${{ inputs.key-alias }}
+        key-password: ${{ inputs.key-password }}
+
+    - name: Name
+      id: name-apk
+      uses: ./.github/actions/name-apk
+      with:
+        apk-directory: ${{ inputs.apk-directory }}
+        apk-name: ${{ inputs.apk-name }}
+        signed: ${{ inputs.sign }}
+        expected-version-name: ${{ inputs.expected-version-name }}
+
+    - name: Upload APK
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.name-apk.outputs.name }}
+        path: ${{ inputs.apk-directory }}/*.apk
+        if-no-files-found: error
+
+    - name: Upload reports
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: build-reports
+        path: "**/build/reports"
+        if-no-files-found: ignore

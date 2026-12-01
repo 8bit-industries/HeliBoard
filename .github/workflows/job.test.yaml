@@ -1,0 +1,82 @@
+# Copy of the 8bit-industries shared job template job.test.yaml.
+# Do not edit it here: change the source and copy it again.
+name: job.test
+
+on:
+  workflow_call:
+    inputs:
+      # Per subject: a boolean named after it that runs it (off: a
+      # repository switches on each kind of test it has), then what it covers.
+      shell:
+        description: Run `🧪 test / 🐚 shell`.
+        type: boolean
+        default: false
+      shell-paths:
+        description: >-
+          Directories or files whose tests `🧪 test / 🐚 shell` runs, one per
+          line: a test, a script (the test beside it) or a directory. Defaults
+          to the whole checkout.
+        type: string
+        default: .
+
+      # `🧪 test / 🤖 android` runs one Gradle task over the whole project,
+      # so it takes no paths: `android-directory` names the project instead.
+      android:
+        description: Run `🧪 test / 🤖 android`; needs `android-task`.
+        type: boolean
+        default: false
+      android-task:
+        description: >-
+          The Gradle task that runs the tests for `🧪 test / 🤖 android`, e.g.
+          test or testDebugUnitTest. Required with `android`.
+        type: string
+        default: ""
+      android-arguments:
+        description: Extra Gradle arguments for `🧪 test / 🤖 android`, space-separated, e.g. -Pkey=value.
+        type: string
+        default: ""
+      android-java-version:
+        description: JDK major version `🧪 test / 🤖 android` builds with.
+        type: string
+        default: "17"
+      android-directory:
+        description: >-
+          The Gradle project's root directory for `🧪 test / 🤖 android`, where
+          gradlew is, relative to the checkout. Defaults to the checkout.
+        type: string
+        default: .
+
+permissions:
+  contents: read
+
+jobs:
+  shell:
+    name: 🐚 shell
+    if: inputs.shell
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-shell
+        with:
+          paths: ${{ inputs.shell-paths }}
+
+  android:
+    name: 🤖 android
+    if: inputs.android
+    runs-on: ubuntu-latest
+    # A test that hangs would otherwise hold the runner for six hours.
+    timeout-minutes: 30
+    # test-android keeps Gradle's HTML reports of a failed run as the
+    # artifact test-reports itself.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-android
+        with:
+          task: ${{ inputs.android-task }}
+          arguments: ${{ inputs.android-arguments }}
+          java-version: ${{ inputs.android-java-version }}
+          directory: ${{ inputs.android-directory }}

@@ -4,10 +4,18 @@ name: Release on GitHub
 description: >-
   Publish every file in a directory as the assets of a new GitHub Release of
   the calling repository, at the commit of the run, with GitHub's generated
-  changelog as its notes. The token must be allowed `contents: write`. Fails
-  when the directory holds no file, and when the tag exists already.
+  changelog as its notes; given a workflow artifact of the run, download its
+  files into that directory first. The token must be allowed `contents:
+  write`. Fails when the artifact does not exist, when the directory holds no
+  file, and when the tag exists already or GitHub cannot say whether it
+  does.
 
 inputs:
+  artifact-name:
+    description: >-
+      Workflow artifact of this run whose files to download into `directory`
+      and release. Empty releases what `directory` holds already.
+    required: false
   directory:
     description: Directory whose files become the release assets, absolute or relative to the workspace.
     required: true
@@ -30,6 +38,13 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Download ${{ inputs.artifact-name }}
+      if: inputs.artifact-name != ''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.directory }}
+
     - name: Release
       shell: bash
       working-directory: ${{ github.workspace }}
