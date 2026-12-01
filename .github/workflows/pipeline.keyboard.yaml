@@ -16,11 +16,12 @@ run-name: "keyboard ${{ github.head_ref || github.ref_name }}${{ github.event.pu
 #
 # `detect-changes` first, then the checks, then `security-gate`, then the
 # release. The first and the last job are named for the Feature, so the one
-# required check reads `⌨️ keyboard / 🚧 security-gate`. The job.*.yaml
-# templates other than job.version.yaml, and the actions they call, are
-# Copies of the 8bit-industries building blocks, made with
-# copy-job-templates.sh and never edited here: a public repository cannot
-# call a private one's workflows.
+# required check reads `⌨️ keyboard / 🚧 security-gate`. The test, build
+# and release jobs call one action each. The job.*.yaml templates other than
+# job.version.yaml, and every action under .github/actions, are Copies of
+# the 8bit-industries building blocks, made with copy-job-templates.sh and
+# never edited here: a public repository cannot call a private one's
+# workflows or actions.
 #
 # Every run is given a version first, and the APK is named after it:
 #
@@ -110,48 +111,61 @@ jobs:
   # Android Gradle plugin 9, unit-test tasks exist for the debug build type
   # only unless that default is switched off, hence the property.
   #
-  # Java 21, not the template's 17: app/src/test/resources/robolectric.properties
+  # Java 21, not the action's default 17: app/src/test/resources/robolectric.properties
   # pins Android SDK 36, and Robolectric refuses to run that on anything older.
   #
   # The init script leaves out XLinkTest, which fails whenever a website
   # linked from README.md is down, and checks the dependencies against the
   # gradle.lockfiles; see .github/configs/pipeline.init.gradle.
   test:
-    name: 🧪 test
+    name: 🧪 test / 🤖 android
     needs: [detect-changes]
     if: needs.detect-changes.outputs.detected == 'true'
-    uses: ./.github/workflows/job.test.yaml
-    with:
-      android: true
-      android-task: testRunTestsUnitTest
-      android-arguments: >-
-        --init-script .github/configs/pipeline.init.gradle
-        -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
-      android-java-version: "21"
+    runs-on: ubuntu-latest
+    # A test that hangs would otherwise hold the runner for six hours.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-android
+        with:
+          task: testRunTestsUnitTest
+          arguments: >-
+            --init-script .github/configs/pipeline.init.gradle
+            -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
+          java-version: "21"
 
   # A pull request builds the same release variant but leaves it unsigned:
   # it only has to prove the code builds, and the signing key stays out of
   # runs that a pull request can change. Every other run signs.
   build:
-    name: 🔨 build
+    name: 🔨 build / 🤖 android
     needs: [detect-changes, version]
     if: needs.detect-changes.outputs.detected == 'true'
-    uses: ./.github/workflows/job.build.yaml
-    with:
-      android: true
-      android-task: assembleRelease
-      android-apk-directory: app/build/outputs/apk/release
-      android-sign: ${{ github.event_name != 'pull_request' }}
-      android-apk-name: ${{ needs.version.outputs.apk-name }}
-      # The APK carries the whole version of the run, so the about screen
-      # shows the release it is, not only the upstream version.
-      android-version-name: ${{ needs.version.outputs.version }}
-      android-expected-version-name: ${{ needs.version.outputs.version }}
-    secrets:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      artifact-name: ${{ steps.build.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: build
+        uses: ./.github/actions/build-android
+        with:
+          task: assembleRelease
+          apk-directory: app/build/outputs/apk/release
+          sign: ${{ github.event_name != 'pull_request' }}
+          apk-name: ${{ needs.version.outputs.apk-name }}
+          # The APK carries the whole version of the run, so the about screen
+          # shows the release it is, not only the upstream version.
+          version-name: ${{ needs.version.outputs.version }}
+          expected-version-name: ${{ needs.version.outputs.version }}
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
   # Passes only when everything above ran as the change required. The one
   # required check. The release is not in its needs: it rightly skips.
@@ -168,19 +182,23 @@ jobs:
   # Only `beta` is released, after the gate: `version` says so, and says no
   # for a commit that is released already.
   release:
-    name: 🎁 release
+    name: 🎁 release / 🐙 github
     needs: [detect-changes, security-gate, version, build]
     if: >-
       github.ref == 'refs/heads/beta'
       && needs.detect-changes.outputs.detected == 'true'
       && needs.version.outputs.publish == 'true'
-    # job.release.yaml asks for both, whichever places it releases to.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
-      contents: write
-      packages: write
-    uses: ./.github/workflows/job.release.yaml
-    with:
-      github: true
-      github-artifact-name: ${{ needs.build.outputs.android-artifact-name }}
-      github-tag: ${{ needs.version.outputs.tag }}
-      github-title: ${{ needs.version.outputs.title }}
+      contents: write # creates the release and its tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/release-github
+        with:
+          artifact-name: ${{ needs.build.outputs.artifact-name }}
+          directory: ${{ runner.temp }}/release-assets
+          tag: ${{ needs.version.outputs.tag }}
+          title: ${{ needs.version.outputs.title }}

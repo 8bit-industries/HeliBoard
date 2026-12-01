@@ -19,16 +19,27 @@ carries no location.
 > ⚠️ Fails when the project has no executable `gradlew`.
 
 ```yaml
-- uses: 8bit-industries/actions/.github/actions/test-android@main
-  with:
-    # Required. The Gradle task that runs the tests.
-    task: testDebugUnitTest
-    # Optional. Extra arguments, separated by spaces. Default: none.
-    arguments: -Pkey=value
-    # Optional. The JDK major version. Default: 17.
-    java-version: "17"
-    # Optional. The directory that holds gradlew. Default: the checkout.
-    directory: .
+test:
+  name: 🧪 test / 🤖 android
+  needs: [detect-changes]
+  if: needs.detect-changes.outputs.detected == 'true'
+  runs-on: ubuntu-latest
+  # A test that hangs would otherwise hold the runner for six hours.
+  timeout-minutes: 30
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: 8bit-industries/actions/.github/actions/test-android@main
+      with:
+        # Required. The Gradle task that runs the tests.
+        task: testDebugUnitTest
+        # Optional. Extra arguments, separated by spaces. Default: none.
+        arguments: -Pkey=value
+        # Optional. The JDK major version. Default: 17.
+        java-version: "17"
+        # Optional. The directory that holds gradlew. Default: the checkout.
+        directory: .
 ```
 
 No configuration file.
