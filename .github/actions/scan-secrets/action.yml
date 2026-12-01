@@ -6,6 +6,8 @@ description: >-
   commit that touches the paths, on every branch and tag fetched, and only
   those paths of it. The calling job checks out with `fetch-depth: 0`; a
   shallow clone scans only what it has.
+  Leaves out what default.ignore beside this action and the repository's
+  .github/configs/secret-scanner.ignore match, in the staged changes too.
   Fails when no commit touches the paths.
 
 inputs:
@@ -42,6 +44,8 @@ runs:
     - name: Scan history
       id: scan
       shell: bash
+      env:
+        TOOL: ${{ steps.prepare.outputs.tool }}
       run: '"$GITHUB_ACTION_PATH/scan.sh"'
 
     # Annotations, the result box with a link to the job summary, the log
@@ -51,11 +55,11 @@ runs:
       if: always()
       shell: bash
       env:
-        TITLE: SECRETS SCANNER
+        TITLE: 🤫 SECRET SCANNER
         TOOL: ${{ steps.prepare.outputs.tool }}
         REPORTS: ${{ steps.scan.outputs.reports }}
         OUTCOME: ${{ steps.scan.outcome }}
         STARTED_AT: ${{ steps.prepare.outputs.started-at }}
         DEFAULT_LEVEL: error
         CHECK_RUN_ID: ${{ job.check_run_id }}
-      run: '"$GITHUB_ACTION_PATH/../../scripts/report-scan.sh"'
+      run: '"$GITHUB_ACTION_PATH/../../scripts/report.sh"'

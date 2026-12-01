@@ -4,14 +4,17 @@ name: Scan workflows
 description: >-
   Scan the GitHub Actions workflows and composite actions of the checkout for
   security problems, with zizmor: template injection, unpinned actions,
-  credentials left in a checkout, overbroad permissions. Fails when the paths
-  hold no workflow or action.
+  credentials left in a checkout, overbroad permissions. Leaves out what
+  default.ignore beside this action and the repository's
+  .github/configs/workflow-scanner.ignore match. Fails when the paths hold no
+  workflow or action.
 
 inputs:
   github-token:
     description: >-
-      Token for the online audits (known-vulnerable actions, ref confusion).
-      They are left out when it cannot read every repository a `uses:` names.
+      Token for the online audits (known-vulnerable actions, ref confusion,
+      impostor commits). They are left out when it cannot read every
+      repository a `uses:` or a pre-commit config's `repo:` names.
     required: false
     default: ${{ github.token }}
   paths:
@@ -52,6 +55,7 @@ runs:
       id: scan
       shell: bash
       env:
+        TOOL: ${{ steps.prepare.outputs.tool }}
         GH_TOKEN: ${{ inputs.github-token }}
       run: '"$GITHUB_ACTION_PATH/scan.sh"'
 
@@ -62,10 +66,10 @@ runs:
       if: always()
       shell: bash
       env:
-        TITLE: WORKFLOW SCANNER
+        TITLE: 📜 WORKFLOW SCANNER
         TOOL: ${{ steps.prepare.outputs.tool }}
         REPORTS: ${{ steps.scan.outputs.reports }}
         OUTCOME: ${{ steps.scan.outcome }}
         STARTED_AT: ${{ steps.prepare.outputs.started-at }}
         CHECK_RUN_ID: ${{ job.check_run_id }}
-      run: '"$GITHUB_ACTION_PATH/../../scripts/report-scan.sh"'
+      run: '"$GITHUB_ACTION_PATH/../../scripts/report.sh"'

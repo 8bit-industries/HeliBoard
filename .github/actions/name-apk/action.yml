@@ -34,6 +34,12 @@ outputs:
   version-code:
     description: versionCode of the APK.
     value: ${{ steps.version.outputs.code }}
+  summary-file:
+    description: >-
+      Markdown file with the APK's name, version, whether it is signed and its
+      checksum, for the calling action's Report step to add to the job
+      summary.
+    value: ${{ steps.version.outputs.summary-file }}
 
 runs:
   using: composite

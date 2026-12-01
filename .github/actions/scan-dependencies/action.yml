@@ -3,9 +3,11 @@
 name: Scan dependencies
 description: >-
   Look up every lockfile in the checkout that osv-scanner understands against
-  OSV.dev. Fails when the paths hold none: the scan was asked for, so its
-  paths are wrong. Switch it off (job.scan.yaml's `dependencies: false`) in
-  a repository without lockfiles.
+  OSV.dev, but those that default.ignore beside this action and the
+  repository's .github/configs/dependency-scanner.ignore match. Fails when
+  the paths hold none: the scan was asked for, so its paths are wrong.
+  Switch it off (job.scan.yaml's `dependencies: false`) in a repository
+  without lockfiles.
 
 inputs:
   paths:
@@ -41,6 +43,8 @@ runs:
     - name: Scan lockfiles
       id: scan
       shell: bash
+      env:
+        TOOL: ${{ steps.prepare.outputs.tool }}
       run: '"$GITHUB_ACTION_PATH/scan.sh"'
 
     # Annotations, the result box with a link to the job summary, the log
@@ -50,10 +54,10 @@ runs:
       if: always()
       shell: bash
       env:
-        TITLE: DEPENDENCY SCANNER
+        TITLE: 🕸️ DEPENDENCY SCANNER
         TOOL: ${{ steps.prepare.outputs.tool }}
         REPORTS: ${{ steps.scan.outputs.reports }}
         OUTCOME: ${{ steps.scan.outcome }}
         STARTED_AT: ${{ steps.prepare.outputs.started-at }}
         CHECK_RUN_ID: ${{ job.check_run_id }}
-      run: '"$GITHUB_ACTION_PATH/../../scripts/report-scan.sh"'
+      run: '"$GITHUB_ACTION_PATH/../../scripts/report.sh"'

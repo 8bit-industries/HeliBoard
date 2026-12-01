@@ -5,8 +5,8 @@
 # it the inputs the scan was called with.
 #
 # The rule packs: those given as `languages`, or the ones the tracked
-# files under `paths` need. Loading all twenty takes about 80 s; terraform
-# and generic alone, about 35.
+# files under `paths` need, less those the exclusions leave out. Loading all
+# twenty takes about 80 s; terraform and generic alone, about 35.
 set -euo pipefail
 
 # ── parameters ──────────────────────────────────────────────────────────────
@@ -33,6 +33,8 @@ default_languages=""
 export LC_ALL=C.UTF-8
 # shellcheck source=../../scripts/box.sh
 . "$action_path/../../scripts/box.sh"
+# shellcheck source=../../scripts/exclusions.sh
+. "$action_path/../../scripts/exclusions.sh"
 
 # ── paths ───────────────────────────────────────────────────────────────────
 # Input `paths`, trimmed, NUL-separated into a file for scan.sh; the
@@ -55,17 +57,24 @@ else
 fi
 
 # ── files ───────────────────────────────────────────────────────────────────
-# Fails before any download when the paths hold no tracked file: the scan
-# was asked for, so finding nothing means its paths are wrong.
+# The tracked files under the paths, split by default.ignore beside this
+# script (opengrep's own list of what it skips) and the repository's own
+# .github/configs/code-scanner.ignore, for the rule packs below and for
+# scan.sh. Fails before any download when none is left: the scan was asked
+# for, so finding nothing means its paths are wrong.
 mapfile -d '' -t targets < "$paths"
-if [ -z "$(git ls-files -- "${targets[@]}" | head -n 1)" ]; then
-  echo "::error::no tracked file under the paths: $(tr '\0' ' ' < "$paths")"
+prefix="$runner_temp/$(basename "$action_path")"
+exclusions "$action_path/default.ignore" .github/configs/code-scanner.ignore \
+  "$prefix" "${targets[@]}"
+if [ ! -s "$prefix.included" ]; then
+  echo "::error::no tracked file under the paths that the exclusions leave in: $(tr '\0' ' ' < "$paths")"
   exit 1
 fi
 
 # ── rule packs ──────────────────────────────────────────────────────────────
 # The packs given as `languages`, or detected from the extensions of
-# the files git tracks under the paths, plus yaml and generic.
+# the files git tracks under the paths that the exclusions leave in, plus
+# yaml and generic.
 known=" bash c csharp dockerfile generic go html java javascript json kotlin php python ruby rust scala swift terraform typescript yaml "
 declare -A packs=()
 read -ra requested <<< "$(printf '%s' "$input_languages" | tr ',\n\t' '   ')"
@@ -79,8 +88,6 @@ if [ "${#requested[@]}" -gt 0 ]; then
 else
   packs[yaml]=1
   packs[generic]=1
-  files="$runner_temp/scan-code-files"
-  git ls-files -z -- "${targets[@]}" > "$files"
   while IFS= read -r -d '' file; do
     name="${file##*/}"
     case "$name" in
@@ -103,23 +110,26 @@ else
       *.tf | *.tfvars | *.hcl) packs[terraform]=1 ;;
       *.ts | *.tsx | *.mts | *.cts) packs[typescript]=1 ;;
     esac
-  done < "$files"
+  done < "$prefix.included"
 fi
 
 printf '%s\n' "${!packs[@]}" | sort > "$runner_temp/scan-code.packs"
 
 # ── heading ─────────────────────────────────────────────────────────────────
-# The 8bit industries box, the inputs, the configuration and the rule packs
-# under it, and a blank line. Empty `languages` reads as what it does.
+# The 8bit industries box, the inputs, the rule packs, the repository's own
+# .ignore when it has one and what the exclusions skipped, and a blank line.
+# Empty `languages` reads as what it does. opengrep has no configuration
+# file of its own here: its rules are the packs, and a finding is accepted
+# in place, with `# nosemgrep`.
 n=$(wc -l < "$runner_temp/scan-code.packs")
 if [ "$n" -eq 1 ]; then scanning="${scanning} · 1 rule pack"; else scanning="${scanning} · ${n} rule packs"; fi
 if [ "${#requested[@]}" -gt 0 ]; then how=given; else how=detected; fi
 packs_list="$(paste -sd ' ' "$runner_temp/scan-code.packs") (${how})"
-box "8bit industries" "CODE SCANNER" "opengrep ${opengrep_version} · ${scanning}"
+box "8bit industries" "🐛 CODE SCANNER" "opengrep ${opengrep_version} · ${scanning}"
 languages=${input_languages:-detect}
 if [ "$input_languages" = "$default_languages" ]; then languages=$(mark "$languages" "(default)"); fi
 inputs paths "$(mark_default "$(tr '\0' '\n' < "$paths")" "$default_paths")" languages "$languages"
-info config "$(mark_config code-scanner.ignore)" "rule packs" "$packs_list"
+info "rule packs" "$packs_list" "${exclusions_info[@]}"
 echo # a blank line closes the heading
 
 # ── outputs ─────────────────────────────────────────────────────────────────

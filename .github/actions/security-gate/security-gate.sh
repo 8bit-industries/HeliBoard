@@ -12,7 +12,7 @@ set -euo pipefail
 # passes in through env:, and the runner's own variables.
 action_path=${GITHUB_ACTION_PATH:?}    # this action's directory
 step_summary=${GITHUB_STEP_SUMMARY:?}  # file the job summary is appended to
-name=${NAME:?}                         # what the gate guards, e.g. security
+name=${NAME:?}                         # the Feature the gate guards, e.g. bootstrap
 needs=${NEEDS:?}                       # toJSON(needs) of the gate job
 detected=${DETECTED?}                  # 'true' or 'false', from detect-changes
 event=${EVENT:?}                       # github.event_name
@@ -24,8 +24,9 @@ export LC_ALL=C.UTF-8 # ${#…} counts characters, not bytes
 . "$action_path/../../scripts/box.sh"
 
 # ── title ───────────────────────────────────────────────────────────────────
-# The boxes and summary read `<NAME> GATE`, e.g. SECURITY GATE.
-title="${name^^} GATE"
+# The boxes and summary read SECURITY GATE, the one gate of every
+# Pipeline, followed by the Feature it guards: SECURITY GATE · bootstrap.
+title="🚧 SECURITY GATE · ${name}"
 
 # ── inputs ──────────────────────────────────────────────────────────────────
 # The jobs the gate needs, in order; `detect-changes` must be one of them.
@@ -39,11 +40,11 @@ case "$detected" in true | false) ;; *) detected="" ;; esac
 if [ "$detected" = true ]; then state="changed"; elif [ "$detected" = false ]; then state="unchanged"; else state="unknown"; fi
 
 # ── heading ─────────────────────────────────────────────────────────────────
-# The 8bit industries box, the inputs under it, and a blank line.
+# The 8bit industries box and the inputs under it; the blank line after
+# them is the one before the line that opens the jobs.
 box "8bit industries" "$title" "${#jobs[@]} jobs · ${state} · ${event}"
 inputs name "$name"
 info event "$event" detected "${detected:-unknown}"
-echo # a blank line closes the heading
 
 # ── verdict per job ─────────────────────────────────────────────────────────
 # Failed or cancelled always fails the gate. "skipped" is fine unless the
@@ -79,12 +80,14 @@ for job in "${jobs[@]}"; do
 done
 
 # ── jobs ────────────────────────────────────────────────────────────────────
-# One line per job, in the order the gate needs them.
+# One line per job, in the order the gate needs them, between the lines that
+# frame what a scan or lint's tool prints.
+tool_start jobs
 for row in "${rows[@]}"; do
   IFS=$'\t' read -r mark job result why <<< "$row"
   printf '  %s %-24s %s%s\n' "$mark" "$job" "$result" "${why:+ · ${why}}"
 done
-echo
+tool_end
 
 # ── result box ──────────────────────────────────────────────────────────────
 # Passed or failed, and how many jobs ran.

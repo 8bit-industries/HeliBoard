@@ -5,7 +5,7 @@
 # Docs: https://github.com/rhysd/actionlint/blob/v1.7.12/docs/config.md
 #
 # The org default, used by this repository and any other without its own
-# .github/configs/workflow-linter.yaml, or a .github/actionlint.yaml or .yml.
+# .github/configs/workflow-linter.yaml.
 # A repository's own file replaces this one. It is copied into public
 # repositories as is, so it holds only what applies to every repository.
 

@@ -33,6 +33,15 @@ on:
         type: string
         default: warning
 
+      markdown:
+        description: Run `🧹 lint / 📝 markdown`.
+        type: boolean
+        default: true
+      markdown-paths:
+        description: Directories or files for `🧹 lint / 📝 markdown`. Defaults to the whole checkout.
+        type: string
+        default: .
+
 permissions:
   contents: read
 
@@ -61,3 +70,15 @@ jobs:
         with:
           paths: ${{ inputs.shell-paths }}
           severity: ${{ inputs.shell-severity }}
+
+  markdown:
+    name: 📝 markdown
+    if: inputs.markdown
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/lint-markdown
+        with:
+          paths: ${{ inputs.markdown-paths }}

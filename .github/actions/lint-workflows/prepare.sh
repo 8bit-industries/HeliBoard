@@ -24,10 +24,13 @@ shellcheck_sha256=${SHELLCHECK_SHA256:?}   # sha256 of its release asset
 default_paths=.
 
 # ── helpers ─────────────────────────────────────────────────────────────────
-# box and inputs, which draw the heading.
+# box and inputs, which draw the heading, and exclusions, which leaves out
+# what the .ignore files match.
 export LC_ALL=C.UTF-8 # ${#…} counts characters, not bytes
 # shellcheck source=../../scripts/box.sh
 . "$action_path/../../scripts/box.sh"
+# shellcheck source=../../scripts/exclusions.sh
+. "$action_path/../../scripts/exclusions.sh"
 
 # ── paths ───────────────────────────────────────────────────────────────────
 # Input `paths`, trimmed; the checkout when none is given.
@@ -39,12 +42,20 @@ while IFS= read -r line; do
 done <<< "$input_paths"
 if [ "${#paths[@]}" -eq 0 ]; then paths=("$default_paths"); fi
 
+# ── exclusions ──────────────────────────────────────────────────────────────
+# The tracked files under the paths, less what default.ignore beside this
+# script and the repository's own .github/configs/workflow-linter.ignore
+# match.
+prefix="$runner_temp/$(basename "$action_path")"
+exclusions "$action_path/default.ignore" .github/configs/workflow-linter.ignore \
+  "$prefix" "${paths[@]}"
+
 # ── workflows ───────────────────────────────────────────────────────────────
-# The tracked files under the paths that are workflows: a .yml or .yaml in a
-# .github/workflows directory, or a .yml or .yaml file named as a path
-# itself. NUL-separated into a file for lint.sh. None is a failure: the lint
-# was asked for, so its paths are wrong.
-files="$runner_temp/$(basename "$action_path").files"
+# Of those, the workflows: a .yml or .yaml in a .github/workflows directory,
+# or a .yml or .yaml file named as a path itself. NUL-separated into a file
+# for lint.sh. None is a failure: the lint was asked for, so its paths are
+# wrong.
+files="$prefix.files"
 : > "$files"
 count=0
 while IFS= read -r -d '' file; do
@@ -59,7 +70,7 @@ while IFS= read -r -d '' file; do
   esac
   printf '%s\0' "$file" >> "$files"
   count=$((count + 1))
-done < <(git ls-files -z -- "${paths[@]}")
+done < "$prefix.included"
 if [ "$count" -eq 0 ]; then
   echo "::error::no workflow under the paths: $(printf '%s ' "${paths[@]}")"
   exit 1
@@ -68,29 +79,25 @@ if [ "$count" -eq 1 ]; then linting="linting 1 workflow"; else linting="linting 
 
 # ── configs ─────────────────────────────────────────────────────────────────
 # The config lint.sh hands actionlint, chosen here once so the heading and
-# the lint agree: the repository's own .github/configs/workflow-linter.yaml;
-# without one, its .github/actionlint.yaml or .yml, which actionlint would
-# read by itself; without either, the org default beside these actions. In
-# a Copy that default is in .github/configs/ too, and a repository's
-# actionlint.yaml still goes before it. Also the shellcheckrc that lint.sh
-# hands to shellcheck.
+# the lint agree: the repository's own .github/configs/workflow-linter.yaml,
+# otherwise the org default beside these actions, which in a Copy is in
+# .github/configs/ too. Never actionlint's own .github/actionlint.yaml: a
+# repository's settings are in .github/configs/ only, and git ignores that
+# file. Also the shellcheckrc that lint.sh hands to shellcheck.
 config_file="$action_path/../../configs/workflow-linter.yaml"
 config=$(mark_config workflow-linter.yaml)
 if own_config workflow-linter.yaml; then
   config_file=.github/configs/workflow-linter.yaml
-else
-  for own in .github/actionlint.yml .github/actionlint.yaml; do
-    if [ -f "$own" ]; then config_file=$own; config=$(mark "$own" "(actionlint's own)"); fi
-  done
 fi
 shellcheckrc=$(mark_config shell-linter.rc)
 
 # ── heading ─────────────────────────────────────────────────────────────────
-# The 8bit industries box, the configs under it, and a blank line.
-box "8bit industries" "WORKFLOW LINTER" \
+# The 8bit industries box, the input, the configs, the repository's own
+# .ignore when it has one and what the exclusions skipped, and a blank line.
+box "8bit industries" "🧽 WORKFLOW LINTER" \
   "actionlint ${actionlint_version} · shellcheck ${shellcheck_version} · ${linting}"
 inputs paths "$(mark_default "$(printf '%s\n' "${paths[@]}")" "$default_paths")"
-info config "$config" shellcheckrc "$shellcheckrc"
+info config "$config" shellcheckrc "$shellcheckrc" "${exclusions_info[@]}"
 echo # a blank line closes the heading
 
 # ── outputs ─────────────────────────────────────────────────────────────────

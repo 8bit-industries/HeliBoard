@@ -21,10 +21,13 @@ osv_scanner_sha256=${OSV_SCANNER_SHA256:?}    # sha256 of its release asset
 default_paths=.
 
 # ── helpers ─────────────────────────────────────────────────────────────────
-# box and inputs, which draw the heading.
+# box and inputs, which draw the heading, and exclusions, which leaves out
+# what the .ignore files match.
 export LC_ALL=C.UTF-8 # ${#…} counts characters, not bytes
 # shellcheck source=../../scripts/box.sh
 . "$action_path/../../scripts/box.sh"
+# shellcheck source=../../scripts/exclusions.sh
+. "$action_path/../../scripts/exclusions.sh"
 
 # ── paths ───────────────────────────────────────────────────────────────────
 # Input `paths`, trimmed, NUL-separated into a file for scan.sh; the
@@ -46,12 +49,21 @@ else
   scanning="scanning ${count} paths"
 fi
 
+# ── exclusions ──────────────────────────────────────────────────────────────
+# The tracked files under the paths, split by default.ignore beside this
+# script and the repository's own .github/configs/dependency-scanner.ignore,
+# for scan.sh.
+mapfile -d '' -t targets < "$paths"
+exclusions "$action_path/default.ignore" .github/configs/dependency-scanner.ignore \
+  "$runner_temp/$(basename "$action_path")" "${targets[@]}"
+
 # ── heading ─────────────────────────────────────────────────────────────────
-# The 8bit industries box, the inputs and the configuration under it, and a
-# blank line.
-box "8bit industries" "DEPENDENCY SCANNER" "osv-scanner ${osv_scanner_version} · ${scanning}"
+# The 8bit industries box, the inputs, the configuration, the repository's
+# own .ignore when it has one and what the exclusions skipped, and a blank
+# line.
+box "8bit industries" "🕸️ DEPENDENCY SCANNER" "osv-scanner ${osv_scanner_version} · ${scanning}"
 inputs paths "$(mark_default "$(tr '\0' '\n' < "$paths")" "$default_paths")"
-info config "$(mark_config dependency-scanner.toml)"
+info config "$(mark_config dependency-scanner.toml)" "${exclusions_info[@]}"
 echo # a blank line closes the heading
 
 # ── outputs ─────────────────────────────────────────────────────────────────

@@ -21,9 +21,9 @@ permissions:
 
 jobs:
   # Its id and name are the template's, and the action's. The calling job has
-  # the same id and is named for the Pipeline's Feature, so the check reads
-  # `<feature> / 🕵️ detect-changes`. The workflow's outputs above read from
-  # this job by its id: rename both together.
+  # the same id and is named for the Pipeline's Feature with its emoji, so
+  # the check reads `<emoji> <feature> / 🕵️ detect-changes`. The workflow's
+  # outputs above read from this job by its id: rename both together.
   detect-changes:
     name: 🕵️ detect-changes
     runs-on: ubuntu-latest

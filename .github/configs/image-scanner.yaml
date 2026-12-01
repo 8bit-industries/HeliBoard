@@ -6,7 +6,9 @@
 #
 # The org default, used by any repository without its own
 # .github/configs/image-scanner.yaml. A repository's own file replaces this one;
-# keep the two settings below in it, or grype reports and fails on nothing.
+# keep the two settings below in it. Without fail-on-severity grype reports
+# and fails on nothing; without only-fixed it also fails on vulnerabilities
+# that have no fix.
 
 # Fail on HIGH and above ...
 fail-on-severity: high

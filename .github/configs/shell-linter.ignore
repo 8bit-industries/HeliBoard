@@ -1,0 +1,7 @@
+# Exclusions of `🧹 lint / 🐚 shell` for this repository, added to the
+# action's default.ignore: one git glob per line.
+#
+# Upstream HeliBoard's scripts, not the fork's own, for the same reason as
+# code-scanner.ignore: the JNI test runner and the Gradle wrapper.
+app/src/main/jni/run-tests.sh
+gradlew

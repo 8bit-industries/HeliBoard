@@ -30,7 +30,7 @@ fi
 # ── heading ─────────────────────────────────────────────────────────────────
 # The 8bit industries box, the inputs and the configuration under it, and a
 # blank line.
-box "8bit industries" "IMAGE SCANNER" "grype ${grype_version} · image ${artifact}"
+box "8bit industries" "🐳 IMAGE SCANNER" "grype ${grype_version} · image ${artifact}"
 inputs artifact "$artifact"
 info config "$(mark_config image-scanner.yaml)"
 echo # a blank line closes the heading

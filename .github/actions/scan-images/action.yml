@@ -1,6 +1,6 @@
 # Copy of the 8bit-industries shared action scan-images.
 # Do not edit it here: change the source and copy it again.
-name: Scan image
+name: Scan images
 description: >-
   Scan a container image for known vulnerabilities, with grype. The image is
   an artifact of this run holding image.tar, the output of
@@ -40,9 +40,11 @@ runs:
         name: ${{ inputs.artifact }}
         path: ${{ runner.temp }}/scan-images
 
-    - name: Scan image
+    - name: Scan images
       id: scan
       shell: bash
+      env:
+        TOOL: ${{ steps.prepare.outputs.tool }}
       run: '"$GITHUB_ACTION_PATH/scan.sh"'
 
     # Annotations, the result box with a link to the job summary, the log
@@ -52,10 +54,10 @@ runs:
       if: always()
       shell: bash
       env:
-        TITLE: IMAGE SCANNER
+        TITLE: 🐳 IMAGE SCANNER
         TOOL: ${{ steps.prepare.outputs.tool }}
         REPORTS: ${{ steps.scan.outputs.reports }}
         OUTCOME: ${{ steps.scan.outcome }}
         STARTED_AT: ${{ steps.prepare.outputs.started-at }}
         CHECK_RUN_ID: ${{ job.check_run_id }}
-      run: '"$GITHUB_ACTION_PATH/../../scripts/report-scan.sh"'
+      run: '"$GITHUB_ACTION_PATH/../../scripts/report.sh"'

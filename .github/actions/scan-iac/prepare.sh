@@ -21,10 +21,13 @@ trivy_sha256=${TRIVY_SHA256:?}       # sha256 of its release asset
 default_paths=.
 
 # ── helpers ─────────────────────────────────────────────────────────────────
-# box and inputs, which draw the heading.
+# box and inputs, which draw the heading, and exclusions, which leaves out
+# what the .ignore files match.
 export LC_ALL=C.UTF-8 # ${#…} counts characters, not bytes
 # shellcheck source=../../scripts/box.sh
 . "$action_path/../../scripts/box.sh"
+# shellcheck source=../../scripts/exclusions.sh
+. "$action_path/../../scripts/exclusions.sh"
 
 # ── paths ───────────────────────────────────────────────────────────────────
 # Input `paths`, trimmed, NUL-separated into a file for scan.sh; the
@@ -46,12 +49,21 @@ else
   scanning="scanning ${count} paths"
 fi
 
-# ── files ───────────────────────────────────────────────────────────────────
-# Fails before any download when the paths hold no file trivy config reads:
-# Terraform, a Dockerfile, a Helm chart, or a YAML or JSON manifest of
-# Kubernetes, CloudFormation or Azure Resource Manager, told by its top-level
-# key. The scan was asked for, so finding nothing means its paths are wrong.
+# ── exclusions ──────────────────────────────────────────────────────────────
+# The tracked files under the paths, split by default.ignore beside this
+# script and the repository's own .github/configs/iac-scanner.ignore, for
+# the files below and for scan.sh.
 mapfile -d '' -t targets < "$paths"
+prefix="$runner_temp/$(basename "$action_path")"
+exclusions "$action_path/default.ignore" .github/configs/iac-scanner.ignore \
+  "$prefix" "${targets[@]}"
+
+# ── files ───────────────────────────────────────────────────────────────────
+# Fails before any download when the files the exclusions leave in hold
+# none trivy config reads: Terraform, a Dockerfile, a Helm chart, or a YAML
+# or JSON manifest of Kubernetes, CloudFormation or Azure Resource Manager,
+# told by its top-level key. The scan was asked for, so finding nothing
+# means its paths are wrong.
 found=0
 while IFS= read -r -d '' file; do
   name="${file##*/}"
@@ -63,7 +75,7 @@ while IFS= read -r -d '' file; do
         found=$((found + 1))
       fi ;;
   esac
-done < <(git ls-files -z -- "${targets[@]}")
+done < "$prefix.included"
 if [ "$found" -eq 0 ]; then
   echo "::error::no infrastructure as code under the paths: $(tr '\0' ' ' < "$paths")"
   exit 1
@@ -71,11 +83,12 @@ fi
 if [ "$found" -eq 1 ]; then scanning="${scanning} · 1 file"; else scanning="${scanning} · ${found} files"; fi
 
 # ── heading ─────────────────────────────────────────────────────────────────
-# The 8bit industries box, the inputs and the configuration under it, and a
-# blank line.
-box "8bit industries" "IAC SCANNER" "trivy ${trivy_version} · ${scanning}"
+# The 8bit industries box, the inputs, the configuration, the repository's
+# own .ignore when it has one and what the exclusions skipped, and a blank
+# line.
+box "8bit industries" "🏗️ IAC SCANNER" "trivy ${trivy_version} · ${scanning}"
 inputs paths "$(mark_default "$(tr '\0' '\n' < "$paths")" "$default_paths")"
-info config "$(mark_config iac-scanner.ignore)"
+info config "$(mark_config iac-scanner.yaml)" "${exclusions_info[@]}"
 echo # a blank line closes the heading
 
 # ── outputs ─────────────────────────────────────────────────────────────────

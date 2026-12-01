@@ -14,6 +14,9 @@ github_output=${GITHUB_OUTPUT:?}        # file the step's outputs are appended t
 input_paths=${PATHS?}                   # input `paths`: one per line, empty means the checkout
 gitleaks_version=${GITLEAKS_VERSION:?}  # pinned gitleaks release
 gitleaks_sha256=${GITLEAKS_SHA256:?}    # sha256 of its release asset
+# true: the scan reads what is staged too, after the history. Unset on a
+# runner; the scan-secrets pre-commit hook sets it.
+staged=${STAGED:-false}
 
 # ── defaults ────────────────────────────────────────────────────────────────
 # What an empty input means: the same as its `default:` in action.yml, which
@@ -21,10 +24,13 @@ gitleaks_sha256=${GITLEAKS_SHA256:?}    # sha256 of its release asset
 default_paths=.
 
 # ── helpers ─────────────────────────────────────────────────────────────────
-# box and inputs, which draw the heading.
+# box and inputs, which draw the heading, and exclusions, which leaves out
+# what the .ignore files match.
 export LC_ALL=C.UTF-8 # ${#…} counts characters, not bytes
 # shellcheck source=../../scripts/box.sh
 . "$action_path/../../scripts/box.sh"
+# shellcheck source=../../scripts/exclusions.sh
+. "$action_path/../../scripts/exclusions.sh"
 
 # ── paths ───────────────────────────────────────────────────────────────────
 # Input `paths`, trimmed, NUL-separated into a file for scan.sh; the
@@ -46,23 +52,42 @@ else
   scanning="history of ${count} paths"
 fi
 
-# ── commits ─────────────────────────────────────────────────────────────────
-# Fails before any download when no commit touches the paths: the scan was
-# asked for, so finding nothing means its paths are wrong.
+# ── exclusions ──────────────────────────────────────────────────────────────
+# What default.ignore beside this script and the repository's own
+# .github/configs/secret-scanner.ignore leave out of the tracked files under
+# the paths, for the heading; the globs, for scan.sh.
 mapfile -d '' -t targets < "$paths"
-commits=$(git rev-list --count --all -- "${targets[@]}")
-if [ "$commits" -eq 0 ]; then
+prefix="$runner_temp/$(basename "$action_path")"
+exclusions "$action_path/default.ignore" .github/configs/secret-scanner.ignore \
+  "$prefix" "${targets[@]}"
+mapfile -d '' -t globs < "$prefix.globs"
+
+# ── commits ─────────────────────────────────────────────────────────────────
+# Fails before any download when no commit touches the paths, less the
+# exclusions: the scan was asked for, so finding nothing means its paths are
+# wrong. Before a commit the staged changes are scanned too, and before a
+# repository's first commit they are all there is.
+commits=0
+if git rev-parse -q --verify HEAD > /dev/null; then
+  commits=$(git rev-list --count --all -- "${targets[@]}" "${globs[@]/#/:(exclude,glob)}")
+fi
+if [ "$commits" -eq 0 ] && [ "$staged" = true ]; then
+  scanning="staged changes"
+elif [ "$commits" -eq 0 ]; then
   echo "::error::no commit touches the paths: $(tr '\0' ' ' < "$paths")"
   exit 1
+else
+  if [ "$commits" -eq 1 ]; then scanning="${scanning} · 1 commit"; else scanning="${scanning} · ${commits} commits"; fi
+  if [ "$staged" = true ]; then scanning="${scanning} · staged changes"; fi
 fi
-if [ "$commits" -eq 1 ]; then scanning="${scanning} · 1 commit"; else scanning="${scanning} · ${commits} commits"; fi
 
 # ── heading ─────────────────────────────────────────────────────────────────
-# The 8bit industries box, the inputs and the configuration under it, and a
-# blank line.
-box "8bit industries" "SECRETS SCANNER" "gitleaks ${gitleaks_version} · ${scanning}"
+# The 8bit industries box, the inputs, the configuration, the repository's
+# own .ignore when it has one and what the exclusions skipped, and a blank
+# line.
+box "8bit industries" "🤫 SECRET SCANNER" "gitleaks ${gitleaks_version} · ${scanning}"
 inputs paths "$(mark_default "$(tr '\0' '\n' < "$paths")" "$default_paths")"
-info config "$(mark_config secrets-scanner.toml)"
+info config "$(mark_config secret-scanner.toml)" "${exclusions_info[@]}"
 echo # a blank line closes the heading
 
 # ── outputs ─────────────────────────────────────────────────────────────────
