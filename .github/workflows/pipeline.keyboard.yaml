@@ -93,12 +93,16 @@ jobs:
 
   # Every lint covers the whole checkout, less upstream's shell scripts and
   # docs, in .github/configs/shell-linter.ignore and markdown-linter.ignore,
-  # for the same reason as the code scan.
+  # for the same reason as the code scan. The Python lint is off: the only
+  # Python is upstream's own tools/ scripts, kept as HeliBoard has them, so
+  # an .ignore would leave it nothing to lint.
   lint:
     name: 🧹 lint
     needs: [detect-changes]
     if: needs.detect-changes.outputs.detected == 'true'
     uses: ./.github/workflows/job.lint.yaml
+    with:
+      python: false
 
   # Before the build, so the build can name the APK after the version.
   version:
