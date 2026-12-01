@@ -44,9 +44,11 @@ MD024:
 MD028: false
 
 # No HTML, except an image: a badge or button sized with height=, linked
-# from markdown, as [<img src="..." alt="..." height="60">](link).
+# from markdown, as [<img src="..." alt="..." height="60">](link); <br>, a
+# line break inside a table cell; and <sub>, smaller text for a fine-print
+# note.
 MD033:
-  allowed_elements: [img]
+  allowed_elements: [img, br, sub]
 
 # Horizontal lines are written "---".
 MD035:

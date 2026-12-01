@@ -42,6 +42,15 @@ on:
         type: string
         default: .
 
+      python:
+        description: Run `🧹 lint / 🐍 python`, the lint and the format check.
+        type: boolean
+        default: true
+      python-paths:
+        description: Directories or files for `🧹 lint / 🐍 python`. Defaults to the whole checkout.
+        type: string
+        default: .
+
 permissions:
   contents: read
 
@@ -82,3 +91,15 @@ jobs:
       - uses: ./.github/actions/lint-markdown
         with:
           paths: ${{ inputs.markdown-paths }}
+
+  python:
+    name: 🐍 python
+    if: inputs.python
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/lint-python
+        with:
+          paths: ${{ inputs.python-paths }}
