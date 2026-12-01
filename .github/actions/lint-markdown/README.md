@@ -39,8 +39,8 @@ style, switch it off, or add rules of its own.
 
 Markdown that is not written for readers is excluded by the action's own
 list: instructions and context files for AI agents (`AGENTS.md`,
-`CLAUDE.md`, `CONTEXT.md`, `SKILL.md`, `.github/copilot-instructions.md`,
-`.claude/`, `docs/agents/`), decision records (`docs/adr/`), the issue and
+`CLAUDE.md`, `CONTEXT.md`, `CONTEXT-MAP.md`, `GLOSSARY.md`, `SKILL.md`,
+`.github/copilot-instructions.md`, `.claude/`, `docs/agents/`), decision records (`docs/adr/`), the issue and
 pull request templates GitHub reads from `.github/`, and `CHANGELOG.md`,
 `LICENSE.md`, `node_modules/` and `vendor/` at any depth.
 
