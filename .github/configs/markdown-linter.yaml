@@ -85,7 +85,7 @@ MD060: false
 #   max_line: 80
 #   guide: https://github.com/8bit-industries/brand/blob/main/docs/markdown-style.md#-lists
 
-# 8BIT006 section-divider: a line of "---" before every heading but the
-# first H1.
+# 8BIT006 section-divider: a line of "---" before every H3 and lower that
+# doesn't directly follow a heading, and before an H2 that follows subsections.
 # 8BIT006:
 #   guide: https://github.com/8bit-industries/brand/blob/main/docs/markdown-style.md#%EF%B8%8F-headings

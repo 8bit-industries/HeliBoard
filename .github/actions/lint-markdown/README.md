@@ -63,8 +63,6 @@ own first:
     ⚠️ skipped  9 files: **/AGENTS.md, docs/adr/**, docs/notes/**
 ```
 
----
-
 ## 🎨 The 8bit style's rules
 
 The style's rules are on by default and tagged `8bit`. Each is set in
@@ -77,7 +75,7 @@ The style's rules are on by default and tagged `8bit`. Each is set in
 | `8BIT003` | `readme-contents` | The root `README.md` has an introduction, then a generated table of contents as its first H2 | `heading`: the text of that H2. Default: `🧭 Contents` |
 | `8BIT004` | `list-title` | Every list item opens with a bold title | |
 | `8BIT005` | `list-title-line` | An item longer than one line puts its title alone on the first | `max_line`: the length of a line, indentation and marker included. Default: 80 |
-| `8BIT006` | `section-divider` | A line of `---` comes before every heading except the first H1 | |
+| `8BIT006` | `section-divider` | A line of `---` comes before every H3 and lower unless it follows a heading, and before an H2 that follows subsections; a surplus one is flagged too | |
 
 Every rule also takes `guide`: the page its findings link to. By default
 it is the section of the 8bit markdown style that the rule checks.
@@ -109,8 +107,6 @@ list-title: false
 > ℹ️ `8BIT005: true` keeps every default. An option the rule does not take,
 > or a value of the wrong kind, fails the lint with a finding that names
 > it.
-
----
 
 ## 🔧 Writing a rule
 

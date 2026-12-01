@@ -17,8 +17,9 @@ the pre-commit configuration are audited with them.
     # Optional. Directories, or workflow and action files, one per line.
     # Default: the whole repository.
     paths: .
-    # Optional. Token for the audits that look up the actions in use online.
-    # They are omitted when it cannot read one of those repositories.
+    # Optional. Token for the audits that look up the actions and pre-commit
+    # hooks in use online. They are omitted when it cannot read one of
+    # those repositories.
     # Default: the job's own token.
     github-token: ${{ github.token }}
 ```
@@ -44,6 +45,11 @@ the workflow lint rejects.
 > `uses: 8bit-industries/…@main` line in your own workflows fails the scan.
 > Without the second, the scan suggests syntax that fails
 > [lint-workflows](../lint-workflows/README.md).
+
+A public repository's own token cannot read a private repository it
+names, such as the one these actions and their pre-commit hooks come from.
+The scan then omits the online audits, names the repositories it cannot read
+in the log, and still runs every other audit over every file.
 
 To exempt a single finding, place `# zizmor: ignore[<audit>]` on its line,
 with the reason on the line above.

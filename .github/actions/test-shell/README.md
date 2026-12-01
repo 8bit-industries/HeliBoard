@@ -27,8 +27,6 @@ files finishes sooner. The tests inside one file run in order.
     paths: .
 ```
 
----
-
 ## ⚙️ Configuring the tests
 
 There is no configuration file to write: Bats reads none, and this action

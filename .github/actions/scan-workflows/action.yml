@@ -12,8 +12,9 @@ description: >-
 inputs:
   github-token:
     description: >-
-      Token for the online audits (known-vulnerable actions, ref confusion).
-      They are left out when it cannot read every repository a `uses:` names.
+      Token for the online audits (known-vulnerable actions, ref confusion,
+      impostor commits). They are left out when it cannot read every
+      repository a `uses:` or a pre-commit config's `repo:` names.
     required: false
     default: ${{ github.token }}
   paths:

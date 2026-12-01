@@ -65,6 +65,20 @@ cat "$prefix.excluded" "$prefix.untracked" > "$prefix.unread"
 } > "$prefix.semgrepignore"
 lines=$(grep -vc '^#' "$prefix.semgrepignore" || true)
 echo "Files left out: $(nul_count "$prefix.excluded"), lines of .semgrepignore: ${lines}"
+
+# The copy lives only while opengrep runs. On a machine, where the
+# pre-commit hook runs this in the working tree, nothing is left behind: a
+# repository's own .semgrepignore comes back as it was, and where there was
+# none, the copy goes, whether the scan passes, fails or is stopped.
+own=""
+if [ -e .semgrepignore ]; then
+  own="$prefix.semgrepignore.own"
+  cp -p .semgrepignore "$own"
+fi
+put_back() {
+  if [ -n "$own" ]; then mv -f "$own" .semgrepignore; else rm -f .semgrepignore; fi
+}
+trap put_back EXIT
 cp "$prefix.semgrepignore" .semgrepignore
 
 # ── reports ─────────────────────────────────────────────────────────────────

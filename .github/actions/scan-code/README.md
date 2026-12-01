@@ -50,10 +50,10 @@ its findings relevant.
 > leaves out the Python files at the root only; `**/*.py` leaves out every
 > one.
 
-> ⚠️ Writes its own `.semgrepignore` at the root of the repository, where
-> opengrep reads it, over any that is there. Keep the paths to leave out in
-> `.github/configs/code-scanner.ignore`, and `.semgrepignore` in
-> `.gitignore`.
+> ℹ️ Writes its own `.semgrepignore` at the root of the repository while
+> opengrep runs, where opengrep reads it, and takes it away again when the
+> scan ends: one that was there comes back as it was. Keep the paths to
+> leave out in `.github/configs/code-scanner.ignore`.
 
 When the exclusions leave a file out, the heading says so, with the number
 of tracked files left out and each pattern that matched one:

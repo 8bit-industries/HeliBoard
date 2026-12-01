@@ -43,12 +43,15 @@ mkdir -p "$reports"
 echo "reports=${reports}" >> "$github_output"
 
 # ── online audits ───────────────────────────────────────────────────────────
-# The online audits (ref-confusion, known-vulnerable-actions) read every
-# repository a `uses:` names through the API, and zizmor stops at the
-# first one the token cannot read. A repository's own token cannot read
-# another private repository, such as the one this action comes from, so
-# each named repository is tried first; when any is unreadable the online
-# audits are left out and the log says which repositories were the cause.
+# The online audits (ref-confusion, known-vulnerable-actions,
+# impostor-commit) read every repository a `uses:` names, and every GitHub
+# repository a pre-commit config's `repo:` names, through the API, and
+# zizmor stops at the first one the token cannot read. A repository's own
+# token cannot read another private repository, such as the one this
+# action and its pre-commit hooks come from, so each named repository is
+# tried first; when any is unreadable the online audits are left out and
+# the log says which repositories were the cause. The offline audits still
+# run over every file, and their findings still fail the scan.
 #
 # Without a token (input `github-token` empty) they are left out and nothing
 # is tried: zizmor refuses an empty GH_TOKEN, so it is unset. On a machine
@@ -67,11 +70,25 @@ if [ -z "$gh_token" ]; then
   online=(--no-online-audits)
   echo "Online audits off, no token"
 fi
+precommit=()
+for file in "${files[@]}"; do
+  case "$file" in
+    .pre-commit-config.y*ml | */.pre-commit-config.y*ml) precommit+=("$file") ;;
+  esac
+done
 mapfile -t repos < <(
-  if [ "${#files[@]}" -gt 0 ]; then
-    sed -nE 's/^[[:space:]-]*uses:[[:space:]]*["'\'']?([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)[^@[:space:]]*@.*/\1/p' \
-      "${files[@]}"
-  fi | sort -u
+  {
+    if [ "${#files[@]}" -gt 0 ]; then
+      sed -nE 's/^[[:space:]-]*uses:[[:space:]]*["'\'']?([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)[^@[:space:]]*@.*/\1/p' \
+        "${files[@]}"
+    fi
+    # A hook repository: `repo: https://github.com/<owner>/<name>`, with or
+    # without .git. `local` and `meta` name none.
+    if [ "${#precommit[@]}" -gt 0 ]; then
+      sed -nE 's/^[[:space:]-]*repo:[[:space:]]*["'\'']?https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+).*/\1/p' \
+        "${precommit[@]}" | sed -E 's/\.git$//'
+    fi
+  } | sort -u
 )
 unreadable=()
 if [ -n "$gh_token" ]; then
