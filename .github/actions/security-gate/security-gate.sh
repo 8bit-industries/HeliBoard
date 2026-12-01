@@ -12,7 +12,7 @@ set -euo pipefail
 # passes in through env:, and the runner's own variables.
 action_path=${GITHUB_ACTION_PATH:?}    # this action's directory
 step_summary=${GITHUB_STEP_SUMMARY:?}  # file the job summary is appended to
-name=${NAME:?}                         # what the gate guards, e.g. security
+name=${NAME:?}                         # the Feature the gate guards, e.g. bootstrap
 needs=${NEEDS:?}                       # toJSON(needs) of the gate job
 detected=${DETECTED?}                  # 'true' or 'false', from detect-changes
 event=${EVENT:?}                       # github.event_name
@@ -24,8 +24,9 @@ export LC_ALL=C.UTF-8 # ${#…} counts characters, not bytes
 . "$action_path/../../scripts/box.sh"
 
 # ── title ───────────────────────────────────────────────────────────────────
-# The boxes and summary read `<NAME> GATE`, e.g. SECURITY GATE.
-title="🚧 ${name^^} GATE"
+# The boxes and summary read SECURITY GATE, the one gate of every
+# Pipeline, followed by the Feature it guards: SECURITY GATE · bootstrap.
+title="🚧 SECURITY GATE · ${name}"
 
 # ── inputs ──────────────────────────────────────────────────────────────────
 # The jobs the gate needs, in order; `detect-changes` must be one of them.

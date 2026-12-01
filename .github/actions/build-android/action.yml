@@ -76,6 +76,7 @@ runs:
     # First, so the heading is the first thing in the log. Of the keystore
     # inputs it is told only whether each was given, never the secret.
     - name: Prepare
+      id: prepare
       shell: bash
       env:
         # Through the environment rather than interpolated into the script,
@@ -96,6 +97,7 @@ runs:
     # In a composite action `./` is the calling job's checkout, so the
     # actions of this repository are called at @main.
     - name: Setup Gradle
+      id: setup
       uses: ./.github/actions/setup-gradle
       with:
         java-version: ${{ inputs.java-version }}
@@ -104,6 +106,7 @@ runs:
     # licences accepted, so the Android Gradle plugin downloads any SDK or
     # NDK package the project pins and the image lacks.
     - name: Build
+      id: build
       uses: ./.github/actions/run-gradle
       env:
         # Gradle reads ORG_GRADLE_PROJECT_<name> as the project property <name>.
@@ -114,6 +117,7 @@ runs:
     # After the build, with apksigner, so the build files need no
     # signingConfig and no keystore path.
     - name: Sign
+      id: sign
       if: inputs.sign == 'true'
       uses: ./.github/actions/sign-apk
       with:
@@ -133,6 +137,7 @@ runs:
         expected-version-name: ${{ inputs.expected-version-name }}
 
     - name: Upload APK
+      id: upload-apk
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ steps.name-apk.outputs.name }}
@@ -146,3 +151,31 @@ runs:
         name: build-reports
         path: "**/build/reports"
         if-no-files-found: ignore
+
+    # The result box with the APK and a link to its artifact, and the job
+    # summary with its version and checksum, whether the build succeeded or
+    # not. The outcome is the first step that failed, else the upload's. Run
+    # from the same checkout as this action.
+    - name: Report
+      if: always()
+      shell: bash
+      env:
+        TITLE: 🤖 ANDROID BUILDER
+        KIND: build
+        TOOL: ${{ steps.prepare.outputs.tool }}
+        OUTCOME: >-
+          ${{ steps.prepare.outcome == 'failure' && 'failure'
+          || steps.setup.outcome == 'failure' && 'failure'
+          || steps.build.outcome == 'failure' && 'failure'
+          || steps.sign.outcome == 'failure' && 'failure'
+          || steps.name-apk.outcome == 'failure' && 'failure'
+          || steps.upload-apk.outcome }}
+        STARTED_AT: ${{ steps.prepare.outputs.started-at }}
+        RESULT: >-
+          ${{ steps.name-apk.outputs.version-name != '' && format('{0}.apk · {1} · {2}',
+          steps.name-apk.outputs.name, inputs.sign == 'true' && 'signed' || 'unsigned',
+          steps.name-apk.outputs.version-name) || '' }}
+        SUMMARY_FILE: ${{ steps.name-apk.outputs.summary-file }}
+        LINKS: APK ${{ steps.upload-apk.outputs.artifact-url }}
+        CHECK_RUN_ID: ${{ job.check_run_id }}
+      run: '"$GITHUB_ACTION_PATH/../../scripts/report.sh"'

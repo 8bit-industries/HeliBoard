@@ -9,7 +9,8 @@ on:
         description: >-
           The Pipeline's Feature, e.g. bootstrap: the name of the calling job
           without its emoji, and so of the check
-          `<emoji> <feature> / 🚧 security-gate`. Its boxes read `<NAME> GATE`.
+          `<emoji> <feature> / 🚧 security-gate`. The boxes read
+          `SECURITY GATE · <feature>`.
         type: string
         required: true
       needs:

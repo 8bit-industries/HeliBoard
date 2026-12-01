@@ -75,6 +75,7 @@ runs:
         TOOL: ${{ steps.prepare.outputs.tool }}
         REPORTS: ${{ steps.scan.outputs.reports }}
         OUTCOME: ${{ steps.scan.outcome }}
+        RESULT: ${{ steps.scan.outputs.result }}
         STARTED_AT: ${{ steps.prepare.outputs.started-at }}
         CHECK_RUN_ID: ${{ job.check_run_id }}
-      run: '"$GITHUB_ACTION_PATH/../../scripts/report-scan.sh"'
+      run: '"$GITHUB_ACTION_PATH/../../scripts/report.sh"'

@@ -5,13 +5,14 @@
 # it the inputs the build was called with. Of each keystore input it is told
 # only whether it was given, and names it the caller's secret, never shows
 # it. A signed build without all four stops here, before the JDK and Gradle
-# are fetched.
+# are fetched. Outputs the tool and when the build started, for the report.
 set -euo pipefail
 
 # ── parameters ──────────────────────────────────────────────────────────────
 # Everything this script reads from the environment: what action.yml
 # passes in through env:, and the runner's own variables.
 action_path=${GITHUB_ACTION_PATH:?}                  # this action's directory
+github_output=${GITHUB_OUTPUT:?}                     # file the step's outputs are appended to
 task=${TASK?}                                        # input `task`
 apk_directory=${APK_DIRECTORY?}                      # input `apk-directory`
 sign=${SIGN?}                                        # input `sign`: 'true' or 'false'
@@ -51,6 +52,15 @@ secret() {
   if [ "$1" = true ]; then printf "the caller's secret"; else printf none; fi
 }
 
+# ── outputs ─────────────────────────────────────────────────────────────────
+# For the report: the tool and when the build started. First, so a build
+# stopped below still reports how long it took and with what.
+tool="gradle wrapper"
+{
+  echo "tool=${tool}"
+  echo "started-at=$(date +%s)"
+} >> "$github_output"
+
 # ── signing ─────────────────────────────────────────────────────────────────
 # Empty is how a missing secret arrives. Checked here, before the build,
 # rather than by the signing step after it.
@@ -71,7 +81,7 @@ fi
 
 # ── heading ─────────────────────────────────────────────────────────────────
 # The 8bit industries box, the inputs under it, and a blank line.
-box "8bit industries" "🤖 ANDROID BUILDER" "gradle wrapper · task ${task} · ${signing}"
+box "8bit industries" "🤖 ANDROID BUILDER" "${tool} · task ${task} · ${signing}"
 inputs task "$(shown "$task" "$default_task")" \
   apk-directory "$(shown "$apk_directory" "$default_apk_directory")" \
   sign "$(shown "$sign" "$default_sign")" \

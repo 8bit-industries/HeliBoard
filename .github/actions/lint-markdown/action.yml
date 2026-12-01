@@ -66,4 +66,4 @@ runs:
         STARTED_AT: ${{ steps.prepare.outputs.started-at }}
         DEFAULT_LEVEL: error
         CHECK_RUN_ID: ${{ job.check_run_id }}
-      run: '"$GITHUB_ACTION_PATH/../../scripts/report-scan.sh"'
+      run: '"$GITHUB_ACTION_PATH/../../scripts/report.sh"'

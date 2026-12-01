@@ -78,7 +78,7 @@ runs:
         STARTED_AT: ${{ steps.prepare.outputs.started-at }}
         DEFAULT_LEVEL: error
         CHECK_RUN_ID: ${{ job.check_run_id }}
-      run: '"$GITHUB_ACTION_PATH/../../scripts/report-scan.sh"'
+      run: '"$GITHUB_ACTION_PATH/../../scripts/report.sh"'
 
     # Here rather than in the calling job: the action knows the project's
     # directory, and every caller, a Copy or a job that uses the action

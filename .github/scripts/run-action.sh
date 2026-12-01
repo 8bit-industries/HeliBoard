@@ -36,10 +36,10 @@
 # `error  F:L  message`, a warning or notice the same, and a group (an
 # Install step's) is framed as a tool's output is, `::group::Title` as a
 # blank line and `── Title ───…`, `::endgroup::` as the line below it;
-# `::add-mask::` goes. In colour when
-# the output is a terminal and NO_COLOR is unset. The Report step's own
-# annotations, and its link to a job summary there is none of, go too: its
-# list shows the same findings.
+# `::add-mask::` goes; an annotation's title, a scan's rule, comes before its
+# message. In colour when the output is a terminal and NO_COLOR is unset.
+# The Report step's link to a job summary, which a machine has none of, goes
+# too: its findings stay, as they show only once.
 #
 # Tools go to ~/.cache/8bit-industries/tools/<action> (INSTALL_DIR), which
 # needs no root and is on the PATH of every step; an Install step that finds
@@ -180,8 +180,7 @@ mkdir -p "$INSTALL_DIR"
 
 # ── workflow commands ───────────────────────────────────────────────────────
 # show <report>: a step's output, its workflow commands turned into terminal
-# lines; with `true`, the Report step's annotations and summary link are
-# dropped instead, as its list shows the same.
+# lines; with `true`, the Report step's summary link is dropped too.
 if [ -t 1 ] && [ -z "${NO_COLOR-}" ]; then
   colours=$'\e[31m\t\e[33m\t\e[34m\t\e[2m\t\e[0m'
 else
@@ -194,7 +193,6 @@ show() {
     function data(s) { gsub(/%0D/, "", s); gsub(/%0A/, " ", s); gsub(/%25/, "%", s); return s }
     function prop(s) { gsub(/%3A/, ":", s); gsub(/%2C/, ",", s); return data(s) }
     /^::(error|warning|notice)( [^:]*)?::/ {
-      if (report == "true") next
       match($0, /^::[a-z]+/); level = substr($0, 3, RLENGTH - 2)
       rest = substr($0, RLENGTH + 1)
       split("", p)
@@ -205,8 +203,9 @@ show() {
       }
       message = data(substr(rest, 3))
       where = ("file" in p) ? p["file"] (("line" in p) ? ":" p["line"] : "") "  " : ""
+      title = ("title" in p) ? p["title"] "  " : ""
       colour = level == "error" ? red : level == "warning" ? yellow : blue
-      printf "%s%-7s %s%s%s\n", colour, level, where, message, off
+      printf "%s%-7s %s%s%s%s\n", colour, level, title, where, message, off
       next
     }
     # rule(text): `── text ` and as many ─ as make it as wide as the lines of

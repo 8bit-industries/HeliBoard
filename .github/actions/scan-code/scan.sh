@@ -8,7 +8,6 @@ set -euo pipefail
 action_path=${GITHUB_ACTION_PATH:?}    # this action's directory
 runner_temp=${RUNNER_TEMP:?}           # the runner's scratch directory
 github_output=${GITHUB_OUTPUT:?}       # file the step's outputs are appended to
-step_summary=${GITHUB_STEP_SUMMARY:?}  # file the job summary is appended to
 tool=${TOOL:-opengrep}  # tool and version, for the line above its output; its name when unset
 
 # ── helpers ─────────────────────────────────────────────────────────────────
@@ -22,9 +21,9 @@ export LC_ALL=C.UTF-8 # ${#…} counts characters, not bytes
 
 # ── rule packs and paths ────────────────────────────────────────────────────
 # The packs and paths Prepare chose, as opengrep arguments; the packs
-# also go to the job summary.
+# also go to the Report step, as the result it shows.
 loaded=$(paste -sd ' ' "$runner_temp/scan-code.packs")
-echo "Rule packs: \`${loaded}\`" >> "$step_summary"
+echo "result=rule packs: ${loaded}" >> "$github_output"
 prefix="$runner_temp/$(basename "$action_path")"
 mapfile -d '' -t paths < "$prefix.paths"
 # Where rules.sh keeps the rules: beside the binary on a machine.

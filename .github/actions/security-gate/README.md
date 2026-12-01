@@ -5,7 +5,7 @@ reads the result of every job that precedes it, distinguishes a job that was
 rightly skipped from one that was not, and passes only when everything that
 had to run has succeeded. Deploys follow it, so nothing is released past a
 failed check. Its log and the run's summary page show every job at a glance,
-under the title `<NAME> GATE`. See [Security gate](../../../README.md#-security-gate).
+under the title `SECURITY GATE · <feature>`. See [Security gate](../../../README.md#-security-gate).
 [job.security-gate.yaml](../../workflows/README.md#-jobsecurity-gateyaml) wraps it as the last job of
 a pipeline, which is the simpler way to use it.
 

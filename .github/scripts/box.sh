@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # Copy of the 8bit-industries shared script box.sh; change the source and copy it again.
 # The 8bit industries heading of an action's log, and its result box.
-# Sourced by each scan-* and lint-* action's Prepare step, which draws the
-# heading, by report-scan.sh, which draws the result box, and by the detect-changes
-# and security-gate actions, which draw both.
+# Sourced by each action's Prepare step, which draws the heading, by
+# report.sh, which draws the result box, and by the detect-changes and
+# security-gate actions, which draw both.
 #
 # box <line> <line> <line> [<line> ...]: the box, sized to its longest line,
 # the logo on the left and vertically centred beside the lines, after a
@@ -184,4 +184,15 @@ pairs() {
       lead="" gap=$width
     done <<< "$value"
   done
+}
+
+# summary_block <title> <file>: the file's text as markdown for a job
+# summary, folded under its title in a code block, so a long plan or log
+# stays one line until opened. Printed to stdout: an action's step writes it
+# to the file its Report step appends to the summary.
+summary_block() {
+  local title=$1 file=$2
+  printf '<details><summary>%s</summary>\n\n```\n' "$title"
+  cat "$file"
+  printf '```\n\n</details>\n'
 }

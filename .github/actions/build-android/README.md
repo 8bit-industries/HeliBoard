@@ -8,6 +8,11 @@ and [name-apk](../name-apk/README.md). An unsigned build gets `-unsigned`
 appended to its name. When any step fails, it uploads Gradle's reports
 instead, as the artifact `build-reports`.
 
+When it is done, whether the build succeeded or not, a result box in the
+log and the run's summary page show the APK's name, whether it is signed
+and its version, with a link to the APK's artifact. The summary page also
+carries the APK's checksum.
+
 > ⚠️ Needs a checkout of the Android project first.
 
 > ⚠️ Fails before the build when `sign` is on and a signing input is empty,

@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
-# Copy of the 8bit-industries shared script report-scan.sh; change the source and copy it again.
-# Report a scan or a lint from its SARIF files: one annotation per finding
-# (inline on the pull request's changed lines), a result box with a link to
-# the job summary, a list in the log, and a table in the job summary. Reports
-# only: whether it failed is the scan or lint step's outcome, passed in, and
-# this never fails the step itself.
+# Copy of the 8bit-industries shared script report.sh; change the source and copy it again.
+# Report what an action's step did: a result box with a link to the job
+# summary and to what the step produced, then each finding of its SARIF files
+# once in the log (an annotation, inline on the pull request's changed lines,
+# up to the cap; a plain line beyond it), and the job summary: the verdict,
+# what was produced, a table of the findings, and the action's own markdown.
+# It is the only place an action reports: the step before it prints only its
+# tool's own output. Reports only: whether it failed is that step's outcome,
+# passed in, and this never fails the step itself.
 #
-# Run by each scan-* and lint-* action as its last step, with `if: always()`,
-# as "$GITHUB_ACTION_PATH/../../scripts/report-scan.sh": from the same
-# checkout as the action, so a change here is tested with the scans and lints.
+# Run by every scan, lint, test, build, validate, release and deploy action
+# as its last step, with `if: always()`, as
+# "$GITHUB_ACTION_PATH/../../scripts/report.sh": from the same checkout as
+# the action, so a change here is tested with the actions.
 set -euo pipefail
 
 # ── parameters ──────────────────────────────────────────────────────────────
-# Everything this script reads from the environment: what the scan or lint
-# action's Report step passes in through env:, and the runner's own variables.
+# Everything this script reads from the environment: what the action's
+# Report step passes in through env:, and the runner's own variables.
 runner_temp=${RUNNER_TEMP:?}             # the runner's scratch directory
 step_summary=${GITHUB_STEP_SUMMARY:?}    # file the job summary is appended to
 workspace=${GITHUB_WORKSPACE:-$PWD}      # the checkout, or the working directory
@@ -21,12 +25,15 @@ server_url=${GITHUB_SERVER_URL:?}        # e.g. https://github.com
 repository=${GITHUB_REPOSITORY:?}        # owner/name
 run_id=${GITHUB_RUN_ID:?}                # this workflow run
 run_attempt=${GITHUB_RUN_ATTEMPT:?}      # its attempt
-title=${TITLE:?}                         # what scanned, as in its heading, e.g. CODE SCANNER
-kind=${KIND:-scan}                       # scan, lint or test, for the wording of the result box and summary
+title=${TITLE:?}                         # the action, as in its heading, e.g. 🐛 CODE SCANNER
+kind=${KIND:-scan}                       # scan, lint, test, build, validate, release or deploy, for the wording
 tool=${TOOL?}                            # tool and version, e.g. opengrep 1.33.1, for the job summary; empty when Prepare failed
-reports_dir=${REPORTS?}                  # directory of the scan's *.sarif; empty or missing means no findings
-outcome=${OUTCOME?}                      # the scan step's outcome, steps.<id>.outcome
-started_at=${STARTED_AT-}                # Unix time the scan started, for the duration; may be empty
+reports_dir=${REPORTS-}                  # directory of the step's *.sarif; empty or missing means no findings
+outcome=${OUTCOME?}                      # the step's outcome, steps.<id>.outcome
+started_at=${STARTED_AT-}                # Unix time the step started, for the duration; may be empty
+result=${RESULT-}                        # one line of what the step produced, e.g. v1.2.0 · 1 file; may be empty
+summary_file=${SUMMARY_FILE-}            # markdown of the action's own for the job summary, e.g. the plan; may be empty or missing
+links=${LINKS-}                          # what the step produced, one `<label> <url>` per line; may be empty
 default_level=${DEFAULT_LEVEL:-warning}  # level of a finding whose SARIF sets none: error, warning or note
 check_run_id=${CHECK_RUN_ID-}            # job.check_run_id, for the summary link; empty links to the run
 
@@ -48,13 +55,18 @@ max_rows=200
 case "$default_level" in error|warning|note) ;; *) default_level=warning ;; esac
 
 # ── wording ─────────────────────────────────────────────────────────────────
-# What ran, for the result box and the summary: a scanner, a linter or a
-# test runner.
+# What ran, for the result box and the summary. Only a scan or a lint has
+# findings below its failing threshold; for the others a finding fails.
 case "$kind" in
   lint) tool_noun=linter took="Lint took" ;;
   test) tool_noun="test runner" took="Tests took" ;;
+  build) tool_noun=build took="Build took" ;;
+  validate) tool_noun=validation took="Validation took" ;;
+  release) tool_noun=release took="Release took" ;;
+  deploy) tool_noun=deploy took="Deploy took" ;;
   *) tool_noun=scanner took="Scan took" ;;
 esac
+case "$kind" in scan | lint) threshold=" below the failing threshold" ;; *) threshold="" ;; esac
 
 # ── findings ────────────────────────────────────────────────────────────────
 # Every finding of every report, flattened into one JSON file.
@@ -66,10 +78,13 @@ esac
 # originalUriBaseIds first (trivy writes paths relative to its scan target,
 # not the checkout). A result with `suppressions` was silenced in
 # place (`nosemgrep`, `#trivy:ignore`) and is left out.
-findings="$runner_temp/report-scan-findings.json"
-shopt -s nullglob
-reports=("$reports_dir"/*.sarif)
-shopt -u nullglob
+findings="$runner_temp/report-findings.json"
+reports=()
+if [ -n "$reports_dir" ]; then
+  shopt -s nullglob
+  reports=("$reports_dir"/*.sarif)
+  shopt -u nullglob
+fi
 if [ "${#reports[@]}" -gt 0 ]; then
   jq -s --arg ws "${workspace}/" --arg default "$default_level" '
     [ .[] | .runs[]? as $run
@@ -104,35 +119,6 @@ warnings=$(count warning)
 notes=$(count note)
 plural() { if [ "$1" -eq 1 ]; then echo "$1 $2"; else echo "$1 ${2}s"; fi; }
 
-# ── annotations ─────────────────────────────────────────────────────────────
-# One per finding: inline on the pull request where it is on a line the pull
-# request changed, and on the check run always.
-#
-# Workflow-command escaping: % CR LF in the message; also : and , in a
-# property. A file outside the checkout (a path inside an image) gets no
-# file property, or GitHub would point at nothing.
-jq -r --argjson max "$max_annotations" '
-  def data: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
-  def prop: data | gsub(":"; "%3A") | gsub(","; "%2C");
-  .[:$max][]
-  | [ (if .level == "error" then "error" elif .level == "warning" then "warning" else "notice" end),
-      (.file | prop), (.line | tostring), (.rule | prop), (.message | data) ]
-  | @tsv' "$findings" |
-while IFS=$'\t' read -r command file line rule message; do
-  location=""
-  if [ -n "$file" ] && [ -f "$file" ]; then
-    location=" file=${file}"
-    if [ "$line" -gt 0 ]; then location="${location},line=${line}"; fi
-    location="${location},"
-  else
-    location=" "
-  fi
-  printf '::%s%stitle=%s::%s\n' "$command" "$location" "$rule" "$message"
-done
-if [ "$total" -gt "$max_annotations" ]; then
-  echo "::warning::${title}: ${total} findings, the first ${max_annotations} annotated; every one is in the job summary."
-fi
-
 # ── result box ──────────────────────────────────────────────────────────────
 # Passed or failed and why, findings per level, and how long the scan
 # took. The tool is not repeated: the heading already names it.
@@ -160,7 +146,7 @@ case "$outcome" in
     if [ "$total" -eq 0 ]; then
       what="no findings"
     else
-      what="$(plural "$total" finding) below the failing threshold"
+      what="$(plural "$total" finding)${threshold}"
     fi
     ;;
   failure)
@@ -182,7 +168,10 @@ if [ "${#counts[@]}" -gt 0 ]; then
   detail="${joined# · }"
 fi
 if [ -n "$duration" ]; then detail="${detail:+${detail} · }${took} ${duration}"; fi
-box "8bit industries" "$title" "${mark} ${state} · ${what}" "$detail"
+lines=("8bit industries" "$title" "${mark} ${state} · ${what}")
+if [ -n "$result" ]; then lines+=("$result"); fi
+if [ -n "$detail" ]; then lines+=("$detail"); fi
+box "${lines[@]}"
 
 # ── summary link ────────────────────────────────────────────────────────────
 # The job summary, one click away: the run's page, scrolled to this job.
@@ -190,11 +179,48 @@ summary_url="${server_url}/${repository}/actions/runs/${run_id}/attempts/${run_a
 if [ -n "$check_run_id" ]; then summary_url="${summary_url}#summary-${check_run_id}"; fi
 echo "  Summary: ${summary_url}"
 
-# ── findings list ───────────────────────────────────────────────────────────
-# Every finding in the log, one line each, under the box and the link.
-if [ "$total" -gt 0 ]; then
-  echo
-  jq -r '.[] | [ (if .level == "error" then "✖" elif .level == "warning" then "▲" else "·" end),
+# ── links ───────────────────────────────────────────────────────────────────
+# What the step produced, one click away too: a release, a package, an
+# artifact. A line without a URL after its label is left out.
+link_lines=()
+while read -r label url; do
+  if [ -n "$label" ] && [ -n "$url" ]; then link_lines+=("$label"$'\t'"$url"); fi
+done <<< "$links"
+for entry in "${link_lines[@]}"; do
+  printf '  %s: %s\n' "${entry%%$'\t'*}" "${entry#*$'\t'}"
+done
+
+# ── findings in the log ─────────────────────────────────────────────────────
+# Each finding once, under the box and the link. The first max_annotations
+# as annotations: coloured in the log, with file and line, inline on the
+# pull request where it is on a line the pull request changed, and on the
+# check run always. The rest, which GitHub would drop, as plain lines.
+#
+# Workflow-command escaping: % CR LF in the message; also : and , in a
+# property. A file outside the checkout (a path inside an image) gets no
+# file property, or GitHub would point at nothing.
+if [ "$total" -gt 0 ]; then echo; fi
+jq -r --argjson max "$max_annotations" '
+  def data: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+  def prop: data | gsub(":"; "%3A") | gsub(","; "%2C");
+  .[:$max][]
+  | [ (if .level == "error" then "error" elif .level == "warning" then "warning" else "notice" end),
+      (.file | prop), (.line | tostring), (.rule | prop), (.message | data) ]
+  | @tsv' "$findings" |
+while IFS=$'\t' read -r command file line rule message; do
+  location=""
+  if [ -n "$file" ] && [ -f "$file" ]; then
+    location=" file=${file}"
+    if [ "$line" -gt 0 ]; then location="${location},line=${line}"; fi
+    location="${location},"
+  else
+    location=" "
+  fi
+  printf '::%s%stitle=%s::%s\n' "$command" "$location" "$rule" "$message"
+done
+if [ "$total" -gt "$max_annotations" ]; then
+  echo "::warning::${title}: ${total} findings, the first ${max_annotations} annotated; every one is in the job summary."
+  jq -r --argjson max "$max_annotations" '.[$max:][] | [ (if .level == "error" then "✖" elif .level == "warning" then "▲" else "·" end),
                  .level, .rule,
                  (if .file == "" then "-" elif .line > 0 then "\(.file):\(.line)" else .file end),
                  (.message | if length > 160 then .[:159] + "…" else . end) ] | @tsv' "$findings" |
@@ -208,6 +234,16 @@ fi
 {
   echo "### ${mark} ${title} — ${state}, ${what}"
   echo
+  if [ -n "$result" ]; then
+    echo "$result"
+    echo
+  fi
+  if [ "${#link_lines[@]}" -gt 0 ]; then
+    for entry in "${link_lines[@]}"; do
+      echo "- [${entry%%$'\t'*}](${entry#*$'\t'})"
+    done
+    echo
+  fi
   if [ "$total" -gt 0 ]; then
     echo "| Severity | Rule | Location | Message |"
     echo "| --- | --- | --- | --- |"
@@ -219,6 +255,10 @@ fi
       echo
       echo "…and $(( total - max_rows )) more, in the log of this step."
     fi
+    echo
+  fi
+  if [ -n "$summary_file" ] && [ -s "$summary_file" ]; then
+    cat "$summary_file"
     echo
   fi
   echo "${tool}${duration:+ · ${took,} ${duration}}"

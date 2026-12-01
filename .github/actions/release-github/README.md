@@ -6,6 +6,11 @@ release, the run that built it and each file's checksum. Given the name of
 an artifact of the run, it first downloads that artifact's files into the
 directory.
 
+When it is done, whether the release was made or not, a result box in the
+log and the run's summary page show the tag and how many files it holds,
+with links to the release and its tag. The summary page also carries the
+release notes.
+
 > ⚠️ Fails when the tag already exists or GitHub cannot say whether it does,
 > when the artifact does not exist, and when the directory holds no file.
 
