@@ -6,7 +6,7 @@
 
 // The 8bit markdown style guide, which a finding links to unless the rule's
 // guide option names another page.
-const GUIDE = "https://github.com/8bit-industries/brand/blob/main/docs/markdown-style.md";
+const GUIDE = "https://github.com/8bit-industries/brand/blob/main/src/docs/markdown-style.md";
 
 /**
  * The rule's options: each of the defaults, unless the rule's entry in the
