@@ -18,3 +18,11 @@ The `skills` repository is private. Without access, follow the labels and issue 
 ### Domain docs
 
 No CONTEXT.md yet: `/domain-modeling` writes it when a term needs pinning down.
+
+### Git workflow
+
+Work in a worktree under `.worktrees/`, never on `main`, on a branch named `<type>/[<issue>-]<slug>`. The rules are the same in every repository; read them before you create a branch or worktree:
+
+```bash
+gh api repos/8bit-industries/skills/contents/docs/agents/git-workflow.md -H "Accept: application/vnd.github.raw"
+```
