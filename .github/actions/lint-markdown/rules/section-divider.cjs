@@ -4,7 +4,7 @@
 // already draws a line under every H1 and H2, so they get none, except an H2
 // after subsections: there the line closes the group of subsections above.
 // The linter run with --fix adds a missing line and removes a surplus one.
-// See docs/markdown-style.md in 8bit-industries/brand.
+// See src/docs/markdown-style.md in 8bit-industries/brand.
 //
 // Options, in the rule's entry of the markdownlint config:
 //   guide  the page a finding links to

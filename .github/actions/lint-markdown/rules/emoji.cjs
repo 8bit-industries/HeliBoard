@@ -1,6 +1,6 @@
 // @ts-check
 // 8bit markdown style, rules 1 and 2: H1 and H2 headings and blockquotes
-// start with an emoji. See docs/markdown-style.md in 8bit-industries/brand.
+// start with an emoji. See src/docs/markdown-style.md in 8bit-industries/brand.
 //
 // Options, in the rule's entry of the markdownlint config:
 //   max_level  8BIT001: the lowest heading level that needs one (2: H1 and H2)

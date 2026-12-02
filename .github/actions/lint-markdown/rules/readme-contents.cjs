@@ -2,7 +2,7 @@
 // 8bit markdown style, rule 3: the repository's root README.md has an
 // introduction under its H1, then "## 🧭 Contents" as its first H2, with a
 // generated table of contents. The linter run with --fix writes the table.
-// See docs/markdown-style.md in 8bit-industries/brand.
+// See src/docs/markdown-style.md in 8bit-industries/brand.
 //
 // Options, in the rule's entry of the markdownlint config:
 //   heading  the text of the table's H2, its emoji included ("🧭 Contents")

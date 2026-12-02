@@ -64,30 +64,30 @@ MD060: false
 # 8BIT001 heading-emoji: headings down to H<max_level> start with an emoji.
 # 8BIT001:
 #   max_level: 2
-#   guide: https://github.com/8bit-industries/brand/blob/main/docs/markdown-style.md#%EF%B8%8F-headings
+#   guide: https://github.com/8bit-industries/brand/blob/main/src/docs/markdown-style.md#%EF%B8%8F-headings
 
 # 8BIT002 blockquote-emoji: blockquotes start with an emoji.
 # 8BIT002:
-#   guide: https://github.com/8bit-industries/brand/blob/main/docs/markdown-style.md#-blockquotes
+#   guide: https://github.com/8bit-industries/brand/blob/main/src/docs/markdown-style.md#-blockquotes
 
 # 8BIT003 readme-contents: the root README.md has an introduction, then the
 # H2 `heading` with a generated table of contents.
 # 8BIT003:
 #   heading: 🧭 Contents
-#   guide: https://github.com/8bit-industries/brand/blob/main/docs/markdown-style.md#-table-of-contents
+#   guide: https://github.com/8bit-industries/brand/blob/main/src/docs/markdown-style.md#-table-of-contents
 
 # 8BIT004 list-title: list items open with a bold title.
 # 8BIT004:
-#   guide: https://github.com/8bit-industries/brand/blob/main/docs/markdown-style.md#-lists
+#   guide: https://github.com/8bit-industries/brand/blob/main/src/docs/markdown-style.md#-lists
 
 # 8BIT005 list-title-line: an item longer than one line of `max_line`
 # characters, indentation and marker included, puts its title on a line of
 # its own.
 # 8BIT005:
 #   max_line: 80
-#   guide: https://github.com/8bit-industries/brand/blob/main/docs/markdown-style.md#-lists
+#   guide: https://github.com/8bit-industries/brand/blob/main/src/docs/markdown-style.md#-lists
 
 # 8BIT006 section-divider: a line of "---" before every H3 and lower that
 # doesn't directly follow a heading, and before an H2 that follows subsections.
 # 8BIT006:
-#   guide: https://github.com/8bit-industries/brand/blob/main/docs/markdown-style.md#%EF%B8%8F-headings
+#   guide: https://github.com/8bit-industries/brand/blob/main/src/docs/markdown-style.md#%EF%B8%8F-headings

@@ -3,7 +3,7 @@
 // title, such as "- **Skipped** is acceptable when ...", after an optional
 // emoji; an item that is only a link needs none. An item that doesn't fit
 // on one line puts its title alone on the first line and starts its text on
-// the next. See docs/markdown-style.md in 8bit-industries/brand.
+// the next. See src/docs/markdown-style.md in 8bit-industries/brand.
 //
 // Options, in the rule's entry of the markdownlint config:
 //   max_line  8BIT005: the longest line an item may fit on, in characters,
