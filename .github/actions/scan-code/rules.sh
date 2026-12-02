@@ -19,6 +19,13 @@ rules="${INSTALL_DIR:-$runner_temp}/scan-code-rules"
 # The rule trimmed below.
 trimmed=yaml/github-actions/security/third-party-action-not-pinned-to-commit-sha.yml
 
+# ── git ─────────────────────────────────────────────────────────────────────
+# The rules are a repository of their own, whatever a git hook hands down:
+# its GIT_DIR, GIT_INDEX_FILE and the rest would override `git -C` and point
+# at the repository being committed. The settings of `git -c` stay.
+mapfile -t git_local < <(git rev-parse --local-env-vars | grep -vxE 'GIT_CONFIG_(PARAMETERS|COUNT)')
+unset "${git_local[@]}" git_local
+
 # ── installed ───────────────────────────────────────────────────────────────
 # Nothing to do when the rules are already there: on a machine, from an
 # earlier run. A runner starts without them. There means the pinned commit,
