@@ -177,6 +177,22 @@ export GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=local/run GITHUB_R
 export INSTALL_DIR="$tools/$action"
 export PATH="$INSTALL_DIR:$PATH"
 mkdir -p "$INSTALL_DIR"
+# And of git's environment, only the index the commit is made from. A git
+# hook hands the commands it starts the repository being committed
+# (GIT_DIR, GIT_INDEX_FILE and the rest), which overrides `git -C`: a step
+# that ran git on a directory of its own would act on that repository, a
+# linked worktree's main checkout turned bare. Cleared, git finds the
+# repository from the working directory, the root of the one to check. The
+# settings of `git -c` stay: they belong to no repository. GIT_INDEX_FILE
+# stays too, made absolute, as on `git commit -a` or `git commit <path>` it
+# is not the repository's own index: the steps list and scan what the
+# commit holds. A step that runs git on a directory of its own clears it
+# there, as scan-code's rules.sh does.
+index=${GIT_INDEX_FILE-}
+if [ -n "$index" ] && [[ $index != /* ]]; then index=$PWD/$index; fi
+mapfile -t git_local < <(git rev-parse --local-env-vars | grep -vxE 'GIT_CONFIG_(PARAMETERS|COUNT)')
+unset "${git_local[@]}" git_local
+if [ -n "$index" ]; then export GIT_INDEX_FILE=$index; fi
 
 # ── workflow commands ───────────────────────────────────────────────────────
 # show <report>: a step's output, its workflow commands turned into terminal
