@@ -90,7 +90,7 @@ A letter typed with Shift or Caps Lock on a physical keyboard was not added to t
 
 ## 🔏 Release signing
 
-Merges to `beta` build a signed release. [signing.sh](signing.sh) walks a maintainer through its key: it creates the keystore, has you back it up in your password manager, then sets the four `ANDROID_*` signing secrets of the repository.
+Every build but a pull request's is signed, so merges to `beta` release a signed APK. [signing.sh](signing.sh) walks a maintainer through its key: it creates the keystore, has you back it up in your password manager, then sets the four `ANDROID_*` signing secrets of the repository.
 
 ```bash
 ./signing.sh                              # 8bit-industries/keyboard

@@ -625,7 +625,7 @@ finish() {
 NAME="ANDROID SIGNING KEY"
 EMOJI="🔏"
 SCRIPT="signing.sh"
-USAGE_ARGS="[--keystore=FILE] [OWNER/REPOSITORY]"
+USAGE_ARGS="[--keystore=FILE] [--alias=NAME] [OWNER/REPOSITORY]"
 STAGES=(
   "🧰|Preflight"
   "🔐|Keystore password"
@@ -635,17 +635,21 @@ STAGES=(
 )
 USAGE="  --keystore=FILE   The keystore to create or reuse
                     (default: ~/.local/share/android-signing/OWNER/REPOSITORY.p12).
+                    KEYSTORE_FILE in the environment is no longer read.
+  --alias=NAME      The key inside it (default: release).
   OWNER/REPOSITORY  The repository to sign for (default: 8bit-industries/keyboard).
 
   It asks for the keystore password, so --yes stops at that stage."
 
 KEYSTORE_FILE="" # --keystore=FILE; else the default above
+KEY_ALIAS=""     # --alias=NAME; else release
 
 # own_flag FLAG: --keystore=FILE.
 own_flag() {
   case "$1" in
     # The shell expands no ~ after "=", so it is done here.
     --keystore=?*) KEYSTORE_FILE="${1#--keystore=}"; KEYSTORE_FILE="${KEYSTORE_FILE/#\~/$HOME}" ;;
+    --alias=?*) KEY_ALIAS="${1#--alias=}" ;;
     *) return 1 ;;
   esac
 }
@@ -673,6 +677,14 @@ keystore_opens() {
     -alias "$KEY_ALIAS" >/dev/null 2>&1
 }
 
+# key_aliases: the keys in KEYSTORE_FILE, comma-separated; fails when the
+# password doesn't open it.
+key_aliases() {
+  KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" "$KEYTOOL" -list \
+    -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD 2>/dev/null \
+    | awk -F', ' '/PrivateKeyEntry/ { printf "%s%s", sep, $1; sep = ", " }'
+}
+
 # fingerprint: SHA-256 of the signing certificate. Identity, not a secret.
 fingerprint() {
   KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" "$KEYTOOL" -list -v \
@@ -698,10 +710,10 @@ run() {
 start "$@"
 
 GH_REPOSITORY="${ARGS[0]:-8bit-industries/keyboard}"
-[[ "$GH_REPOSITORY" == */* ]] || die "$GH_REPOSITORY is no OWNER/REPOSITORY: run $SCRIPT --help"
+[[ "$GH_REPOSITORY" =~ ^[^/]+/[^/]+$ ]] || die "$GH_REPOSITORY is no OWNER/REPOSITORY: run $SCRIPT --help"
 GH_OWNER="${GH_REPOSITORY%%/*}"
 GH_NAME="${GH_REPOSITORY##*/}"
-KEY_ALIAS="release"
+KEY_ALIAS="${KEY_ALIAS:-release}"
 KEYSTORE_FILE="${KEYSTORE_FILE:-$HOME/.local/share/android-signing/$GH_OWNER/$GH_NAME.p12}"
 SECRETS_URL="https://github.com/$GH_REPOSITORY/settings/secrets/actions"
 
@@ -744,7 +756,7 @@ if grep -qx ANDROID_KEYSTORE_BASE64 <<< "$EXISTING_SECRETS"; then
     # A keystore under another name, such as the repository's name before a
     # rename, is most likely the key in the secrets.
     for other in "$(dirname "$KEYSTORE_FILE")"/*.p12; do
-      [[ -f "$other" ]] && note "Found $(tilde "$other"): reuse it with --keystore=$other"
+      [[ -f "$other" ]] && note "Found $(tilde "$other"): reuse it with --keystore=$(printf '%q' "$other")"
     done
     note "To keep the old key, stop, restore its keystore, then run it again."
     confirm "Replace the signing key of $GH_REPOSITORY?" || die "stopped: nothing changed"
@@ -760,12 +772,19 @@ step "Generate a password of 20 or more letters and digits in it."
 step "Save the entry, then copy the password."
 printf '\n'
 while true; do
-  ask_secret KEYSTORE_PASSWORD "Keystore password:" || die "no password: run it without --yes, in a terminal"
+  # Under --yes, ask_secret has said why already.
+  if ! ask_secret KEYSTORE_PASSWORD "Keystore password:"; then
+    (( YES )) || error "no password: run it again"
+    exit 1
+  fi
   if (( ${#KEYSTORE_PASSWORD} < 6 )); then
     warn "Too short: keytool needs 6 characters or more."; continue
   fi
   if [[ -f "$KEYSTORE_FILE" ]]; then
     keystore_opens && break
+    if aliases=$(key_aliases) && [[ -n "$aliases" ]]; then
+      die "no key '$KEY_ALIAS' in $(tilde "$KEYSTORE_FILE"), only: $aliases. Pick one with --alias=NAME"
+    fi
     warn "It doesn't open $(tilde "$KEYSTORE_FILE")."
     continue
   fi
@@ -816,7 +835,7 @@ record "backup" "your password manager"
 done_stage
 
 stage "Repository secrets"
-plan "Four secrets, read by the build on merges to the default branch." \
+plan "Four secrets, read by every build but a pull request's." \
   "Pull requests build unsigned and never see them."
 repo_secret ANDROID_KEYSTORE_BASE64 "$(base64 < "$KEYSTORE_FILE" | tr -d '\n')"
 repo_secret ANDROID_KEYSTORE_PASSWORD "$KEYSTORE_PASSWORD"
