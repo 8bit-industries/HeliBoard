@@ -45,7 +45,7 @@ if [[ -t 1 ]] && command -v tput >/dev/null 2>&1 && (( $(tput colors 2>/dev/null
   BLUE=$(tput setaf 4) GREEN=$(tput setaf 2)
   # A warning in bold amber (bold yellow without 256 colours), an error in
   # bold red.
-  if (( $(tput colors) >= 256 )); then AMBER=$BOLD$(tput setaf 214); else AMBER=$BOLD$(tput setaf 3); fi
+  if (( "$(tput colors)" >= 256 )); then AMBER="$BOLD$(tput setaf 214)"; else AMBER="$BOLD$(tput setaf 3)"; fi
   ERROR=$BOLD$(tput setaf 1)
 else
   BOLD="" DIM="" RESET="" BLUE="" GREEN="" AMBER="" ERROR=""
@@ -55,7 +55,8 @@ step()  { printf '  %s•%s %s\n' "$BLUE" "$RESET" "$1"; }
 note()  { printf '  %s%s%s\n' "$DIM" "$1" "$RESET"; }
 done_() { printf '  %s✓ %s%s %s\n' "$GREEN" "$1" "$RESET" "${2:-}"; }
 warn()  { printf '  %s⚠️  %s%s\n' "$AMBER" "$1" "$RESET"; }
-error() { printf '  %s❌ %s%s\n' "$ERROR" "$1" "$RESET" >&2; }
+# error goes to stderr, so it is in colour only when stderr is a terminal too.
+error() { local c=""; if [[ -t 2 ]]; then c=$ERROR; fi; printf '  %s❌ %s%s\n' "$c" "$1" "${c:+$RESET}" >&2; }
 tilde() { printf '%s' "${1/#$HOME/\~}"; }
 
 # heading TEXT: a section of a screen, such as 🧭 Contents, in bold.
