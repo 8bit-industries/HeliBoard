@@ -3,7 +3,7 @@
 # the global git hook of 8bit-industries/dotfiles runs it before this file.
 repos:
   - repo: https://github.com/8bit-industries/actions
-    rev: fa95c5fcdfaded036f82052774f5ea29f47e930f
+    rev: 114bc0b2ca7dd3ed40e492e224e305a6840375ce
     hooks:
       - id: scan-workflows
       - id: scan-dependencies
