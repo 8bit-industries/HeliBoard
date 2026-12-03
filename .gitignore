@@ -17,6 +17,8 @@ tools/*.txt
 *.sh
 # ...but not the pipeline's own scripts, which the scan actions run.
 !/.github/**/*.sh
+# ...nor the release signing walkthrough.
+!/signing.sh
 
 # The tools of the scans and lints read their own config files from the
 # checkout when they find one, beside the configuration the actions hand
