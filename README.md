@@ -18,6 +18,7 @@ For the features and documentation of the original keyboard, see HeliBoard's [fe
     - [Emoji view from a physical keyboard](#-emoji-view-from-a-physical-keyboard)
     - [Inline emoji search from a physical keyboard](#-inline-emoji-search-from-a-physical-keyboard)
   - [Shift-ed letters stay in the word](#-shift-ed-letters-stay-in-the-word)
+- [Release signing](#-release-signing)
 - [License](#️-license)
 - [Credits](#-credits)
 
@@ -86,6 +87,21 @@ With "Inline emoji search" on, typing `:` and a name, such as `:shrug`, fills th
 A letter typed with Shift or Caps Lock on a physical keyboard was not added to the word being typed, so an emoji entered next landed in front of it. The letter now joins the word, as a tapped capital does. This bug is also in HeliBoard itself.
 
 ---
+
+## 🔏 Release signing
+
+Every build but a pull request's is signed, so merges to `beta` release a signed APK. [signing.sh](signing.sh) walks a maintainer through its key: it creates the keystore, has you back it up in your password manager, then sets the four `ANDROID_*` signing secrets of the repository.
+
+```bash
+./signing.sh                                              # 8bit-industries/keyboard
+./signing.sh your-org/your-repo                           # another repository
+./signing.sh --keystore=path/to/key.p12 --alias=upload    # a keystore from elsewhere, its key 'upload'
+./signing.sh --help                                       # every flag
+```
+
+> ❌ The key is the app's identity: Android only installs an update signed with the same key. Lose the keystore or its password and every user has to uninstall the app, with its data, to update.
+
+> ℹ️ Needs bash 4.4 or newer, gh with admin rights on the repository, and a JDK for keytool.
 
 ## ⚖️ License
 
