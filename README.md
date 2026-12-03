@@ -93,10 +93,10 @@ A letter typed with Shift or Caps Lock on a physical keyboard was not added to t
 Every build but a pull request's is signed, so merges to `beta` release a signed APK. [signing.sh](signing.sh) walks a maintainer through its key: it creates the keystore, has you back it up in your password manager, then sets the four `ANDROID_*` signing secrets of the repository.
 
 ```bash
-./signing.sh                              # 8bit-industries/keyboard
-./signing.sh your-org/your-repo           # another repository
-./signing.sh --keystore=path/to/key.p12   # a keystore from elsewhere
-./signing.sh --help                       # every flag
+./signing.sh                                              # 8bit-industries/keyboard
+./signing.sh your-org/your-repo                           # another repository
+./signing.sh --keystore=path/to/key.p12 --alias=upload    # a keystore from elsewhere, its key 'upload'
+./signing.sh --help                                       # every flag
 ```
 
 > ❌ The key is the app's identity: Android only installs an update signed with the same key. Lose the keystore or its password and every user has to uninstall the app, with its data, to update.

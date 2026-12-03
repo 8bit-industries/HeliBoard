@@ -645,7 +645,7 @@ USAGE="  --keystore=FILE   The keystore to create or reuse
 KEYSTORE_FILE="" # --keystore=FILE; else the default above
 KEY_ALIAS=""     # --alias=NAME; else release
 
-# own_flag FLAG: --keystore=FILE.
+# own_flag FLAG: --keystore=FILE and --alias=NAME.
 own_flag() {
   case "$1" in
     # The shell expands no ~ after "=", so it is done here.
@@ -676,6 +676,15 @@ keystore_opens() {
   KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" "$KEYTOOL" -list \
     -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD \
     -alias "$KEY_ALIAS" >/dev/null 2>&1
+}
+
+# key_opens: the password in KEY_PASSWORD opens the key. A certificate
+# request to /dev/null needs the private key, and changes nothing. PKCS12
+# has one password, so there it is the keystore's.
+key_opens() {
+  KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" KEY_PASSWORD="$KEY_PASSWORD" "$KEYTOOL" -certreq \
+    -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD \
+    -alias "$KEY_ALIAS" -keypass:env KEY_PASSWORD -file /dev/null >/dev/null 2>&1
 }
 
 # key_aliases: the keys in KEYSTORE_FILE, comma-separated; fails when the
@@ -783,7 +792,9 @@ while true; do
   fi
   if [[ -f "$KEYSTORE_FILE" ]]; then
     keystore_opens && break
-    if aliases=$(key_aliases) && [[ -n "$aliases" ]]; then
+    # The password opens the keystore, but the key isn't in it.
+    if aliases=$(key_aliases); then
+      [[ -n "$aliases" ]] || die "no private key in $(tilde "$KEYSTORE_FILE"): pick a keystore with one"
       die "no key '$KEY_ALIAS' in $(tilde "$KEYSTORE_FILE"), only: $aliases. Pick one with --alias=NAME"
     fi
     warn "It doesn't open $(tilde "$KEYSTORE_FILE")."
@@ -794,6 +805,21 @@ while true; do
   warn "The two don't match."
 done
 done_ "password" "accepted"
+# A keystore from elsewhere, such as a JKS, may give its key a password of
+# its own: ANDROID_KEY_PASSWORD has to be that one.
+KEY_PASSWORD="$KEYSTORE_PASSWORD"
+if [[ -f "$KEYSTORE_FILE" ]] && ! key_opens; then
+  warn "The key '$KEY_ALIAS' has a password of its own."
+  while true; do
+    if ! ask_secret KEY_PASSWORD "Key password:"; then
+      (( YES )) || error "no key password: run it again"
+      exit 1
+    fi
+    key_opens && break
+    warn "It doesn't open the key '$KEY_ALIAS'."
+  done
+  done_ "key password" "accepted"
+fi
 done_stage
 
 stage "Keystore"
@@ -830,7 +856,8 @@ step "Attach this file:  $KEYSTORE_FILE"
 step "Add the fingerprint as a note:  $FINGERPRINT"
 step "Save the entry."
 printf '\n'
-confirm "Are the keystore file and its password in your password manager?" \
+[[ "$KEY_PASSWORD" == "$KEYSTORE_PASSWORD" ]] || step "Save the key password in it too."
+confirm "Are the keystore file and its passwords in your password manager?" \
   || die "stopped before the secrets: back the keystore up, then run it again"
 record "backup" "your password manager"
 done_stage
@@ -841,7 +868,7 @@ plan "Four secrets, read by every build but a pull request's." \
 repo_secret ANDROID_KEYSTORE_BASE64 "$(base64 < "$KEYSTORE_FILE" | tr -d '\n')"
 repo_secret ANDROID_KEYSTORE_PASSWORD "$KEYSTORE_PASSWORD"
 repo_secret ANDROID_KEY_ALIAS "$KEY_ALIAS"
-repo_secret ANDROID_KEY_PASSWORD "$KEYSTORE_PASSWORD"
+repo_secret ANDROID_KEY_PASSWORD "$KEY_PASSWORD"
 note "Listed, without their values, at $SECRETS_URL"
 done_stage
 
